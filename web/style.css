@@ -1010,6 +1010,21 @@ button {
   color: #3C6FB5;
 }
 
+/* 「我的电脑」会话的标签：只在局域网互发，不经过 DSH */
+.session-tag {
+  flex: none;
+  padding: 1px 6px;
+  margin-left: 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.session-tag.is-lan {
+  background: rgba(56, 201, 118, 0.14);
+  color: #1D9E75;
+}
+
 
 /* ===========================================================
    输入弹层（替代 window.prompt）
@@ -1894,6 +1909,13 @@ html.low-fx .pop-menu {
   flex-direction: column;
   max-width: 75%;
   min-width: 0;
+  /* 别让气泡被拉成等宽：短的就该窄，跟着文字走 */
+  align-items: flex-start;
+}
+
+/* 一条回复按空行拆成多个气泡时，气泡之间留一点缝，看着像连发的几句 */
+.msg-body .bubble + .bubble {
+  margin-top: 6px;
 }
 
 .msg-me .msg-body {
@@ -3243,101 +3265,192 @@ html[data-env="app"] .phone.kb-off {
   color: var(--ink-3);
 }
 
-/* 管道地址 + 扫一扫 */
-.conn-scan-row {
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
-}
-
-.conn-scan-btn {
-  flex: none;
-  width: 46px;
+/* 扫码连接：一条长按钮 */
+.conn-main {
+  width: 100%;
+  height: 52px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid rgba(210, 226, 245, 0.95);
-  border-radius: 12px;
-  background: #FFFFFF;
+  gap: 8px;
+  margin: 6px 0 4px;
+  border: 0;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #4F8BE4, #3C74C8);
+  color: #FFFFFF;
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
+  box-shadow: 0 10px 22px rgba(46, 96, 176, 0.28);
 }
 
-.conn-scan-btn svg {
+.conn-main svg {
   width: 20px;
   height: 20px;
   fill: none;
-  stroke: #4C86DB;
-  stroke-width: 1.8;
+  stroke: #FFFFFF;
+  stroke-width: 1.9;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.conn-scan-btn:active {
-  transform: scale(0.96);
+.conn-main:active {
+  transform: scale(0.985);
 }
 
-.conn-hint-inline {
-  margin: 6px 4px 0;
-  font-size: 11.5px;
-  line-height: 1.55;
-  color: var(--ink-3);
+/* 手动填写：折叠条 */
+.conn-fold {
+  margin-top: 14px;
+  border: 1px solid rgba(210, 226, 245, 0.95);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.9);
+  overflow: hidden;
 }
 
-/* ===========================================================
-   扫一扫浮层
-   =========================================================== */
-.scan {
-  position: absolute;
-  inset: 0;
-  z-index: 80;
-  display: flex;
-  flex-direction: column;
-  background: #0B1524;
-  color: #FFFFFF;
-}
-
-.scan[hidden] {
-  display: none;
-}
-
-.scan-top {
-  flex: none;
+.conn-fold-head {
+  width: 100%;
+  height: 52px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-}
-
-.scan-close {
-  width: 32px;
-  height: 32px;
+  justify-content: space-between;
+  padding: 0 16px;
   border: 0;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-  color: #FFFFFF;
-  font-size: 15px;
-  line-height: 1;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+  font-family: inherit;
   cursor: pointer;
 }
 
-.scan-title {
-  font-size: 14px;
-  font-weight: 600;
+.conn-fold-title {
+  font-weight: 500;
+}
+
+.conn-fold-arrow {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.18s ease;
+}
+
+.conn-fold.is-open .conn-fold-arrow {
+  transform: rotate(180deg);
+}
+
+.conn-fold-body {
+  padding: 2px 16px 16px;
+  border-top: 1px solid rgba(210, 226, 245, 0.7);
+}
+
+.conn-fold-body[hidden] {
+  display: none;
+}
+
+.conn-note {
+  margin: 0 4px 14px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink-3);
+}
+
+.conn-field {
+  margin: 12px 0 0;
+}
+
+.conn-label {
+  display: block;
+  margin: 0 2px 6px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.conn-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 12px;
+  border: 1px solid rgba(210, 226, 245, 0.95);
+  border-radius: 12px;
+  background: #FFFFFF;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+  font-family: inherit;
+}
+
+.conn-input::placeholder {
+  color: #A9B7CB;
+}
+
+.conn-input:focus {
+  outline: none;
+  border-color: #8FB6EA;
+  box-shadow: 0 0 0 3px rgba(76, 134, 219, 0.12);
+}
+
+.conn-state {
+  margin: 10px 2px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  word-break: break-word;
+}
+
+.conn-state.is-ok {
+  color: #1D9E75;
+}
+
+.conn-state.is-bad {
+  color: #D4537E;
+}
+
+.conn-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.conn-actions .btn {
+  flex: 1;
+}
+
+/* ===========================================================
+   扫一扫：一个页面，中间一个方块是相机
+   =========================================================== */
+.scroller-scan {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.scan-stage {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 4px 16px 0;
 }
 
 .scan-view {
   position: relative;
-  flex: 1 1 auto;
+  width: min(72vw, 280px);
+  aspect-ratio: 1 / 1;
+  border-radius: 20px;
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  background: #0B1524;
+  box-shadow: 0 12px 30px rgba(30, 56, 96, 0.22);
+  flex: none;
 }
 
 .scan-video {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
   background: #000000;
 }
 
@@ -3345,17 +3458,17 @@ html[data-env="app"] .phone.kb-off {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 216px;
-  height: 216px;
+  width: 66%;
+  height: 66%;
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
 
 .scan-frame span {
   position: absolute;
-  width: 26px;
-  height: 26px;
-  border: 2.5px solid #FFFFFF;
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(255, 255, 255, 0.95);
   border-radius: 3px;
 }
 
@@ -3387,12 +3500,227 @@ html[data-env="app"] .phone.kb-off {
   border-top: 0;
 }
 
+/* 方块右边竖着的「相册」按钮 */
+.scan-album {
+  flex: 0 0 54px;
+  height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid rgba(210, 226, 245, 0.95);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(30, 56, 96, 0.12);
+}
+
+.scan-album svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: #4C86DB;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.scan-album:active {
+  transform: scale(0.97);
+}
+
 .scan-tip {
   flex: none;
   margin: 0;
-  padding: 16px 24px 28px;
+  padding: 16px 26px calc(24px + max(env(safe-area-inset-bottom, 0px), var(--safe-bottom, 0px)));
   font-size: 12px;
   line-height: 1.7;
   text-align: center;
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--ink-3);
+}
+
+/* 语音气泡下方那行转写文字 */
+.voice-text {
+  margin: 5px 2px 0;
+  max-width: 78%;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-3);
+  word-break: break-word;
+}
+
+.msg-me .voice-text {
+  margin-left: auto;
+  text-align: right;
+  /* 这行挂在气泡外面（浅色背景），不能用白字，否则看不见 */
+  color: var(--ink-3);
+}
+
+/* 转文字出错：给个红一点的色，别让它跟正常转写混一起 */
+.voice-text.is-error {
+  color: #C0392B;
+}
+
+/* ===========================================================
+   聊天设置：语音 / 转文字 的层级展开
+   =========================================================== */
+.cs-sub {
+  border-top: 1px solid rgba(210, 226, 245, 0.8);
+}
+
+.cs-sub .row-static {
+  padding-left: 14px;
+}
+
+.cs-sub2 {
+  padding: 2px 14px 14px;
+}
+
+.cs-field {
+  margin-top: 12px;
+}
+
+.cs-label {
+  display: block;
+  margin: 0 2px 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.cs-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid rgba(210, 226, 245, 0.95);
+  border-radius: 11px;
+  background: #FFFFFF;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.4;
+  font-family: inherit;
+}
+
+.cs-input::placeholder {
+  color: #A9B7CB;
+}
+
+.cs-input:focus {
+  outline: none;
+  border-color: #8FB6EA;
+  box-shadow: 0 0 0 3px rgba(76, 134, 219, 0.12);
+}
+
+.cs-save {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.cs-flash {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.mini-pill-solid {
+  background: var(--primary);
+  border-color: transparent;
+  color: #FFFFFF;
+}
+
+/* 语音按钮被关掉时整个收起来 */
+.pill-btn.is-hidden {
+  display: none !important;
+}
+
+/* ===========================================================
+   首页用量卡（钱包数据由电脑端推过来）
+   =========================================================== */
+.wallet-card {
+  margin: 0 18px 14px;
+  padding: 14px 16px 12px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(120, 140, 170, 0.14);
+  box-shadow: 0 6px 18px rgba(80, 100, 130, 0.07);
+}
+
+.wallet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.wallet-title {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  letter-spacing: 0.04em;
+}
+
+.wallet-stale {
+  font-size: 11px;
+  color: #B08A4A;
+  background: rgba(214, 168, 88, 0.14);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+.wallet-grid {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wallet-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.wallet-cell-main {
+  flex: 1.2;
+}
+
+.wallet-label {
+  font-size: 11px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.wallet-value {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wallet-cell-main .wallet-value {
+  font-size: 22px;
+  letter-spacing: -0.01em;
+}
+
+.wallet-value.wallet-dim {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+.wallet-value.wallet-peak.is-peak {
+  color: #D98324;
+}
+
+.wallet-value.wallet-peak.is-valley {
+  color: #2E9E8F;
+}
+
+.wallet-card.is-empty .wallet-value {
+  color: var(--ink-3);
+  font-weight: 500;
 }

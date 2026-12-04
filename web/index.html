@@ -169,6 +169,28 @@
           </svg>
         </div>
 
+        <!-- 用量卡：电脑端钱包推过来的数据（余额 / 本次消耗 / 今日已用 / 峰谷） -->
+        <div class="wallet-card" id="walletCard">
+          <div class="wallet-head">
+            <span class="wallet-title">用量</span>
+            <span class="wallet-stale" id="walletStale" hidden>数据可能过期</span>
+          </div>
+          <div class="wallet-grid">
+            <div class="wallet-cell wallet-cell-main">
+              <span class="wallet-label">余额</span>
+              <span class="wallet-value" id="walletBalance">—</span>
+            </div>
+            <div class="wallet-cell">
+              <span class="wallet-label">今日已用</span>
+              <span class="wallet-value wallet-dim" id="walletToday">—</span>
+            </div>
+            <div class="wallet-cell">
+              <span class="wallet-label">现在</span>
+              <span class="wallet-value wallet-peak" id="walletPeak">—</span>
+            </div>
+          </div>
+        </div>
+
         <!-- 四个圆形按钮带 -->
         <div class="action-band">
           <button class="act act-primary" type="button" data-goto="chatdetail">
@@ -238,7 +260,7 @@
             <button class="glass-btn" type="button" id="searchToggle" aria-label="搜索" aria-expanded="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.4"/><path d="M15.8 15.8 20 20"/></svg>
             </button>
-            <button class="glass-btn" type="button" id="newChatBtn" aria-label="新建" aria-expanded="false">
+            <button class="glass-btn" type="button" id="newChatBtn" aria-label="添加好友" data-toast="添加好友 · 暂未开发">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
             </button>
           </div>
@@ -275,11 +297,11 @@
           <div class="chat-id-text">
             <div class="chat-name">
               <span id="chatTitle">小鱼</span>
-              <span class="online-dot"></span>
+              <span class="online-dot" id="chatOnlineDot"></span>
             </div>
             <div class="chat-status" id="chatStatus" title="DeepSeek 峰谷：高峰（×2）工作日 09:00–12:00、14:00–18:00；其余时间、周末与法定节假日都是谷价">
               <span id="chatStatusText">在线</span>
-              <span class="status-div">|</span>
+              <span class="status-div" id="chatStatusDiv">|</span>
               <!-- 只显示当前时段 + 它还剩多久（本地时间，每秒刷新） -->
               <span class="status-slot" id="slotNow">峰期 --:--:--</span>
             </div>
@@ -458,44 +480,16 @@
           </div>
         </header>
 
-        <!-- 后台推送 -->
+        <!-- 聊天设置（后台推送 / 消耗显示 / 语音 都在里面） -->
         <div class="group">
-          <div class="row row-static">
+          <button class="row" type="button" id="chatSettingsRow">
             <span class="row-ico">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16.2V11a6 6 0 1 0-12 0v5.2L4.6 18h14.8z"/><path d="M10 20.2a2.2 2.2 0 0 0 4 0"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12.2c0 3.3-3.5 6-7.8 6-.9 0-1.8-.1-2.6-.35L5 20l1-3C4.75 15.8 4 14.1 4 12.2 4 8.9 7.5 6.2 11.8 6.2S20 8.9 20 12.2z"/></svg>
             </span>
-            <div class="row-main">
-              <span class="row-title">后台推送</span>
-              <span class="row-sub">关掉 App 也能收到她的消息</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="bgDelivery" checked>
-              <span class="track"><span class="knob"></span></span>
-            </label>
-          </div>
+            <span class="row-title">聊天设置</span>
+            <span class="chev">›</span>
+          </button>
 
-          <div class="row row-static row-slim">
-            <span class="row-text">省电策略可能拦通知，去系统里放行</span>
-            <button class="mini-pill" type="button" id="batteryBtn">去设置</button>
-          </div>
-        </div>
-
-        <!-- 消耗显示：Token / 金额 -->
-        <div class="group">
-          <div class="row row-static">
-            <span class="row-ico">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M9.2 7.8 12 11.6l2.8-3.8M12 11.6v5M9.8 12.9h4.4M9.8 15h4.4"/></svg>
-            </span>
-            <div class="row-main">
-              <span class="row-title">消耗显示</span>
-              <span class="row-sub">对方回复的消耗：Token 或金额</span>
-              <span class="row-state" id="costHint">当前：Token</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="costMode">
-              <span class="track"><span class="knob"></span></span>
-            </label>
-          </div>
           <!-- 只在浏览器里出现：App 里本来就是整屏，不需要这个开关 -->
           <div class="row row-static row-slim browser-only">
             <span class="row-text">手机测试：全屏隐藏浏览器工具栏</span>
@@ -509,13 +503,6 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.8 19 6v5.4c0 4-3 7.1-7 8.8-4-1.7-7-4.8-7-8.8V6z"/><path d="M9.2 11.8l2 2 3.6-3.8"/></svg>
             </span>
             <span class="row-title">账号与安全</span>
-            <span class="chev">›</span>
-          </button>
-          <button class="row" type="button" data-toast="聊天设置 · 暂未开发">
-            <span class="row-ico">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12.2c0 3.3-3.5 6-7.8 6-.9 0-1.8-.1-2.6-.35L5 20l1-3C4.75 15.8 4 14.1 4 12.2 4 8.9 7.5 6.2 11.8 6.2S20 8.9 20 12.2z"/></svg>
-            </span>
-            <span class="row-title">聊天设置</span>
             <span class="chev">›</span>
           </button>
           <button class="row" type="button" data-toast="隐私设置 · 暂未开发">
@@ -594,35 +581,47 @@
           </div>
         </header>
 
-        <p class="conn-note">聊天要经过电脑上的「管道」服务。地址和令牌在 DSH 那个插件的「绑定」页里也能看到，两边填一样的。</p>
-
-        <div class="conn-field">
-          <label class="conn-label" for="pipeBase">管道地址</label>
-          <div class="conn-scan-row">
-            <input class="conn-input" id="pipeBase" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://xxx.trycloudflare.com">
-            <button class="conn-scan-btn" type="button" id="pipeScan" aria-label="扫一扫">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M4 9V6.2A2.2 2.2 0 0 1 6.2 4H9M15 4h2.8A2.2 2.2 0 0 1 20 6.2V9M20 15v2.8A2.2 2.2 0 0 1 17.8 20H15M9 20H6.2A2.2 2.2 0 0 1 4 17.8V15"/>
-                <path d="M4 12h16"/>
-              </svg>
-            </button>
-          </div>
-          <p class="conn-hint-inline">电脑上插件「绑定」页可以显示二维码，扫一下自动填这两项。</p>
-        </div>
-
-        <div class="conn-field">
-          <label class="conn-label" for="pipeToken">令牌</label>
-          <input class="conn-input" id="pipeToken" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pipe.config.json 里的 token">
-        </div>
+        <!-- ① 扫码连接：一条长按钮 -->
+        <button class="conn-main" type="button" id="pipeScan">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9V6.2A2.2 2.2 0 0 1 6.2 4H9M15 4h2.8A2.2 2.2 0 0 1 20 6.2V9M20 15v2.8A2.2 2.2 0 0 1 17.8 20H15M9 20H6.2A2.2 2.2 0 0 1 4 17.8V15"/>
+            <path d="M4 12h16"/>
+          </svg>
+          <span>扫码连接</span>
+        </button>
 
         <p class="conn-state" id="pipeState">还没连接</p>
 
-        <div class="conn-actions">
-          <button class="btn btn-primary" type="button" id="pipeSave">保存并连接</button>
-          <button class="btn" type="button" id="pipeTest">测试连接</button>
+        <!-- ② 手动填写：点右边展开 -->
+        <div class="conn-fold" id="connFold">
+          <button class="conn-fold-head" type="button" id="connFoldToggle" aria-expanded="false" aria-controls="connFoldBody">
+            <span class="conn-fold-title">手动填写</span>
+            <svg class="conn-fold-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.6 10.4 12 13.8l3.4-3.4"/></svg>
+          </button>
+
+          <div class="conn-fold-body" id="connFoldBody" hidden>
+            <div class="conn-field">
+              <label class="conn-label" for="pipeBase">管道地址</label>
+              <input class="conn-input" id="pipeBase" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://xxx.trycloudflare.com">
+            </div>
+
+            <div class="conn-field">
+              <label class="conn-label" for="pipeToken">令牌</label>
+              <input class="conn-input" id="pipeToken" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pipe.config.json 里的 token">
+            </div>
+
+            <div class="conn-field" id="pipeRelayField" hidden>
+              <label class="conn-label" for="pipeRelay">设备互传（可选）</label>
+              <input class="conn-input" id="pipeRelay" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 10.95.146.28:8080，留空表示不用互发">
+            </div>
+
+            <div class="conn-actions">
+              <button class="btn btn-primary" type="button" id="pipeSave">保存并连接</button>
+              <button class="btn" type="button" id="pipeTest">测试连接</button>
+            </div>
+          </div>
         </div>
 
-        <p class="conn-hint">现在这一步只把地址存下来、试着连一次；管道接进来之后，消息才真的走这条路。</p>
       </div>
     </section>
 
@@ -660,6 +659,204 @@
         </div>
 
         <input type="file" id="newChatFile" accept="image/*" hidden>
+      </div>
+    </section>
+
+  <!-- 扫一扫：单独一个页面，中间一个方块是相机，其余地方用背景填 -->
+  <section class="page" id="page-scan" data-page="scan" aria-label="扫一扫">
+    <div class="scroller scroller-scan">
+
+      <header class="page-bar">
+        <button class="glass-btn back js-back" type="button" aria-label="返回">‹</button>
+        <div class="title-pill">
+          <span class="pill-orn"></span>
+          <span>扫一扫</span>
+          <span class="pill-orn"></span>
+        </div>
+      </header>
+
+      <div class="scan-stage">
+        <div class="scan-view">
+          <video class="scan-video" id="scanVideo" playsinline webkit-playsinline autoplay muted></video>
+          <div class="scan-frame" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </div>
+        </div>
+
+        <button class="scan-album" type="button" id="scanAlbum" aria-label="从相册选图">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.2" y="4.6" width="17.6" height="14.8" rx="2.6"/><circle cx="8.6" cy="9.6" r="1.5"/><path d="M4.5 16.6l4.6-4.2 3.4 3.1 3-2.6 3.9 3.7"/></svg>
+          <span>相册</span>
+        </button>
+      </div>
+
+      <p class="scan-tip" id="scanTip">在电脑上打开 DSH → 设置 → 鲸与鱼 → 绑定 → 显示二维码</p>
+    </div>
+
+    <canvas id="scanCanvas" hidden></canvas>
+    <input type="file" id="scanFile" accept="image/*" hidden>
+  </section>
+
+
+    <!-- ============ 9. 聊天设置 ============ -->
+    <section class="page" id="page-chatsettings" data-page="chatsettings" aria-label="聊天设置">
+      <div class="scroller scroller-settings">
+
+        <header class="page-bar">
+          <button class="glass-btn back js-back" type="button" aria-label="返回">‹</button>
+          <div class="title-pill">
+            <span class="pill-orn"></span>
+            <span>聊天设置</span>
+            <span class="pill-orn"></span>
+          </div>
+        </header>
+
+        <!-- ① 后台推送 -->
+        <div class="group">
+          <div class="row row-static">
+            <span class="row-ico">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16.2V11a6 6 0 1 0-12 0v5.2L4.6 18h14.8z"/><path d="M10 20.2a2.2 2.2 0 0 0 4 0"/></svg>
+            </span>
+            <div class="row-main">
+              <span class="row-title">后台推送</span>
+              <span class="row-sub">关掉 App 也能收到她的消息</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="bgDelivery" checked>
+              <span class="track"><span class="knob"></span></span>
+            </label>
+          </div>
+
+          <div class="row row-static row-slim">
+            <span class="row-text">省电策略可能拦通知，去系统里放行</span>
+            <button class="mini-pill" type="button" id="batteryBtn">去设置</button>
+          </div>
+        </div>
+
+        <!-- ② 消耗显示 -->
+        <div class="group">
+          <div class="row row-static">
+            <span class="row-ico">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.4"/><path d="M9.2 7.8 12 11.6l2.8-3.8M12 11.6v5M9.8 12.9h4.4M9.8 15h4.4"/></svg>
+            </span>
+            <div class="row-main">
+              <span class="row-title">消耗显示</span>
+              <span class="row-sub">对方回复的消耗：Token 或金额</span>
+              <span class="row-state" id="costHint">当前：Token</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="costMode">
+              <span class="track"><span class="knob"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- ③ 测试模式 -->
+        <div class="group">
+          <div class="row row-static">
+            <span class="row-ico">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.6h6M10.4 3.6v5.2L5.6 17a2.4 2.4 0 0 0 2.1 3.6h8.6A2.4 2.4 0 0 0 18.4 17l-4.8-8.2V3.6"/><path d="M7.4 14.4h9.2"/></svg>
+            </span>
+            <div class="row-main">
+              <span class="row-title">测试模式</span>
+              <span class="row-sub">开着时消息只留在手机上，不发给 DSH、不烧 token</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="dryMode">
+              <span class="track"><span class="knob"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- ④ 局域网互发 -->
+        <div class="group">
+          <div class="row row-static">
+            <span class="row-ico">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5.4" width="8.4" height="6.2" rx="1.4"/><rect x="12.6" y="12.4" width="8.4" height="6.2" rx="1.4"/><path d="M7.2 11.6v2.4a2 2 0 0 0 2 2h3.4"/></svg>
+            </span>
+            <div class="row-main">
+              <span class="row-title">局域网互发（测试）</span>
+              <span class="row-sub">开着才有「我的电脑 / 我的手机」那条会话，用来两台设备直接互传；关着就不显示</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="lanRelay">
+              <span class="track"><span class="knob"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- ⑤ 语音 -->
+        <div class="group">
+          <div class="row row-static">
+            <span class="row-ico">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9.2" y="3.4" width="5.6" height="10.2" rx="2.8"/><path d="M5.8 11.2a6.2 6.2 0 0 0 12.4 0M12 17.6V21M9 21h6"/></svg>
+            </span>
+            <div class="row-main">
+              <span class="row-title">语音</span>
+              <span class="row-sub">关掉后聊天页不再出现语音按钮</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="voiceOn">
+              <span class="track"><span class="knob"></span></span>
+            </label>
+          </div>
+
+          <div class="cs-sub" id="sttBlock" hidden>
+            <div class="row row-static">
+              <div class="row-main">
+                <span class="row-title">语音转文字</span>
+                <span class="row-sub">录完自动转成文字发给她</span>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="sttOn">
+                <span class="track"><span class="knob"></span></span>
+              </label>
+            </div>
+
+            <div class="cs-sub2" id="sttServiceBlock" hidden>
+              <div class="cs-field">
+                <span class="cs-label">识别服务</span>
+                <select class="cs-input" id="sttProvider">
+                  <option value="local">本机（离线）</option>
+                  <option value="tencent">腾讯云</option>
+                  <option value="siliconflow">硅基流动</option>
+                  <option value="custom">自定义</option>
+                </select>
+              </div>
+
+              <div class="cs-field" id="sttBaseBlock" hidden>
+                <span class="cs-label">接口地址</span>
+                <input class="cs-input" id="sttBase" type="url" autocomplete="off" spellcheck="false" placeholder="https://…/v1">
+              </div>
+
+              <div class="cs-field" id="sttModelBlock" hidden>
+                <span class="cs-label">模型</span>
+                <input class="cs-input" id="sttModel" type="text" autocomplete="off" spellcheck="false" placeholder="whisper-1">
+              </div>
+
+              <!-- 腾讯云：SecretId / SecretKey 两个框分开填 -->
+              <div class="cs-field" id="sttTencentBlock" hidden>
+                <span class="cs-label">SecretId</span>
+                <input class="cs-input" id="sttSecretId" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="AKID…">
+              </div>
+
+              <div class="cs-field" id="sttTencentKeyBlock" hidden>
+                <span class="cs-label">SecretKey</span>
+                <input class="cs-input" id="sttSecretKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="腾讯云控制台 → 访问管理 → API 密钥">
+              </div>
+
+              <div class="cs-field" id="sttKeyBlock">
+                <span class="cs-label" id="sttKeyLabel">密钥</span>
+                <input class="cs-input" id="sttKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-…">
+              </div>
+
+              <div class="cs-save">
+                <button class="mini-pill mini-pill-solid" type="button" id="sttSave">保存</button>
+                <span class="cs-flash" id="sttFlash"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
       </div>
     </section>
 
@@ -737,21 +934,6 @@
 </div>
 
 
-  <!-- 扫一扫：扫电脑上那个二维码，自动填地址和令牌 -->
-  <div class="scan" id="scanLayer" hidden role="dialog" aria-modal="true" aria-label="扫一扫">
-    <div class="scan-top">
-      <button class="scan-close" type="button" id="scanCancel" aria-label="关闭">✕</button>
-      <span class="scan-title">扫电脑上的二维码</span>
-    </div>
-    <div class="scan-view">
-      <video class="scan-video" id="scanVideo" playsinline muted></video>
-      <div class="scan-frame" aria-hidden="true">
-        <span></span><span></span><span></span><span></span>
-      </div>
-    </div>
-    <p class="scan-tip" id="scanTip">在电脑上打开 DSH → 设置 → 鲸与鱼 → 绑定 → 显示二维码</p>
-    <canvas id="scanCanvas" hidden></canvas>
-  </div>
 
 <script src="assets/vendor/jsQR.js"></script>
 <script src="app.js"></script>

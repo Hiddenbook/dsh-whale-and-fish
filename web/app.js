@@ -8,7 +8,7 @@
 
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
-  const APP_VERSION = '0.1.6';
+  const APP_VERSION = '0.1.7';
   const TEST_BUILD = 0;
 
   /* ==========================================================
@@ -169,6 +169,9 @@
       nodes[i].textContent = text;
       nodes[i].className = cls;
     }
+
+    /* 「我的电脑」是局域网互发，跟 DSH 模型计价无关，聊天头部不显示峰谷倒计时 */
+    paintPeerHeader();
   }
 
   /* ---- 软键盘 ----------------------------------------------------------
@@ -406,6 +409,8 @@
     settings: null,
     editprofile: null,
     link: null,
+    scan: null,
+    chatsettings: null,
     newchat: null,
   };
 
@@ -414,7 +419,16 @@
     /* 管道连接状态：unset 没配 / checking 正在查 / online 通了 / offline 连不上 */
     pipeStatus: 'unset',
     bgDelivery: true,
-    costMode: false, /* false = 显示 token（默认）；true = 显示 ¥ */
+    /* 测试模式：开着时消息只留本地，不发给 DSH */
+    dryMode: false,
+    /* 局域网互发（「我的电脑/手机」那条会话 + 设备互传地址）：默认关，关着就当没有这个功能 */
+    lanRelay: false,
+    /* 电脑端推过来的钱包数据：{balance, lastTurnCost, todayUsage, isPeak, peakText, updatedAt} */
+    wallet: null,
+    walletAt: 0,
+    /* 语音：on 关掉后聊天页没有语音按钮；stt 开着录完自动转文字 */
+    voice: { on: true, stt: false, provider: 'local', key: '', base: '', model: '' },
+    costMode: true, /* true = 显示 ¥（默认，数据来自电脑端钱包）；false = 显示 token 估算 */
     sessionFilter: 'all',
     search: '',
     quote: null, /* 正在引用的消息 */
@@ -448,7 +462,19 @@
     if (saved.tab === 'settings') saved.tab = 'me'; /* 旧存档迁移 */
     if (TABS.indexOf(saved.tab) !== -1) state.tab = saved.tab;
     if (typeof saved.bgDelivery === 'boolean') state.bgDelivery = saved.bgDelivery;
+    if (typeof saved.dryMode === 'boolean') state.dryMode = saved.dryMode;
+    if (typeof saved.lanRelay === 'boolean') state.lanRelay = saved.lanRelay;
     if (typeof saved.costMode === 'boolean') state.costMode = saved.costMode;
+    if (saved.voice && typeof saved.voice === 'object') {
+      state.voice.on = saved.voice.on !== false;
+      state.voice.stt = saved.voice.stt === true;
+      if (typeof saved.voice.provider === 'string' && saved.voice.provider) {
+        state.voice.provider = saved.voice.provider;
+      }
+      if (typeof saved.voice.key === 'string') state.voice.key = saved.voice.key;
+      if (typeof saved.voice.base === 'string') state.voice.base = saved.voice.base;
+      if (typeof saved.voice.model === 'string') state.voice.model = saved.voice.model;
+    }
 
     if (saved.user && typeof saved.user === 'object') {
       ['name', 'signature', 'avatar'].forEach(function (k) {
@@ -493,8 +519,10 @@
                 text: typeof m.text === 'string' ? m.text : '',
                 time: m.time || '',
                 kind: m.kind === 'voice' ? 'voice' : undefined,
+                transcript: typeof m.transcript === 'string' ? m.transcript : undefined,
                 duration: m.duration || undefined,
                 audio: typeof m.audio === 'string' ? m.audio : undefined,
+                peerAudio: typeof m.peerAudio === 'string' ? m.peerAudio : undefined,
                 quote: m.quote && m.quote.text ? { who: m.quote.who || '', text: m.quote.text } : undefined,
                 state: m.state === 'failed' ? 'failed' : 'ok',
               };
@@ -521,8 +549,10 @@
           if (msg.kind) out.kind = msg.kind;
           if (msg.text) out.text = msg.text;
           if (msg.duration) out.duration = msg.duration;
+          if (msg.transcript) out.transcript = msg.transcript;
           if (msg.quote) out.quote = msg.quote;
           if (msg.audio && !dropAudio) out.audio = msg.audio;
+          if (msg.peerAudio) out.peerAudio = msg.peerAudio;
           return out;
         }),
       };
@@ -545,6 +575,9 @@
     const base = {
       tab: state.tab,
       bgDelivery: state.bgDelivery,
+      dryMode: state.dryMode,
+      lanRelay: state.lanRelay,
+      voice: state.voice,
       costMode: state.costMode,
       user: state.user,
       chatSavedAt: Date.now(),
@@ -622,16 +655,78 @@
      · 最少两位小数，位数自适应（大到一定量级自动进位）
      · < 0.01 元 → 显示「<¥0.01」，绝不出现 ¥0.00
      · ≥ 10 元 → 进一档叫「千元」，按 0.0xx 的形式显示（0.010 千元 = 10 元） */
-  function formatCost(n) {
-    const money = (n * PRICE_PER_MILLION) / 1000000;
-    if (money >= 10) return (money / 1000).toFixed(3) + ' 千元';
-    if (money < 0.01) return '<¥0.01';
-    return '¥' + money.toFixed(2);
+  function formatMoney(yuan) {
+    if (typeof yuan !== 'number' || !isFinite(yuan)) return '—';
+    if (yuan >= 10) return (yuan / 1000).toFixed(3) + ' 千元';
+    if (yuan < 0.005) return '<¥0.01';
+    return '¥' + yuan.toFixed(2);
   }
 
-  function tokensLabel(msg) {
+  /* token 估算 → 金额（本地估的，只在没收到电脑端钱包数据时兜底用） */
+  function formatCost(n) {
+    return formatMoney((n * PRICE_PER_MILLION) / 1000000);
+  }
+
+  /** 电脑端钱包数据新不新（超过 90 秒算过期，界面会淡一点） */
+  function walletFresh() {
+    return !!(state.wallet && state.walletAt && Date.now() - state.walletAt < 90000);
+  }
+
+  /** 把一段回复按「空行」拆成几段 —— 和 QQ 桥那边的分段规则一致。
+      单换行不算分段（列表、诗这种要连着看）。拆得太碎（超过 8 段）就不拆了。 */
+  function 拆分段落(text) {
+    const 全 = String(text == null ? '' : text);
+    if (!全.trim()) return [全];
+    const 段 = 全
+      .split(/\n[ \t]*\n+/)
+      .map(function (x) { return x.trim(); })
+      .filter(function (x) { return x; });
+    if (!段.length || 段.length > 8) return [全];
+    return 段;
+  }
+
+  /** 让一条回复的多段「一段一段冒出来」，像人打字那样。
+     只有正在看这个会话时才逐段，后台/别处直接全显，省电也免得回来看到半截。 */
+  function 开始逐段显示(msg) {
+    const 段们 = 拆分段落(msg && msg.text);
+    if (!msg || 段们.length <= 1) return;
+
+    msg._shown = 1;
+    let 已显 = 1;
+
+    const 下一步 = function () {
+      if (!msg._shown) return; /* 被清理掉了 */
+      已显 += 1;
+      msg._shown = 已显;
+      if (currentPage() === 'chatdetail' && activeSession().messages.indexOf(msg) >= 0) {
+        /* 先在重绘前判断「原本就在底部」，不然新气泡撑高之后永远判定为不在底部 */
+        const 在底部 = 概念在底部();
+        renderChat();
+        if (在底部) scrollChatToBottom();
+      }
+      if (已显 < 段们.length) {
+        const 下一段 = 段们[已显 - 1] || '';
+        /* 字多的段落等久一点，像真的在敲 */
+        const 等 = Math.min(2600, Math.max(450, 下一段.length * 55 + 120));
+        window.setTimeout(下一步, 等);
+      }
+    };
+
+    /* 第一段也稍等一下，别一进来就蹦出来 */
+    const 首段 = 段们[0] || '';
+    window.setTimeout(下一步, Math.min(1800, Math.max(300, 首段.length * 45)));
+  }
+
+  function tokensLabel(msg, 是最新) {
     const n = typeof msg.tokens === 'number' ? msg.tokens : estimateTokens(msg.text);
-    return state.costMode ? formatCost(n) : n + ' Token';
+    if (!state.costMode) return n + ' Token';
+    /* 电脑端只给得出「上一轮」这一条真实消耗，所以只挂在最新那条对方消息下面；
+       历史消息仍用本地估算，免得每条都顶同一个数 */
+    const w = state.wallet;
+    if (是最新 && w && typeof w.lastTurnCost === 'number' && isFinite(w.lastTurnCost)) {
+      return formatMoney(w.lastTurnCost);
+    }
+    return formatCost(n);
   }
 
   function actionItem(icon, count) {
@@ -702,7 +797,11 @@
 
   function activeSession() {
     for (let i = 0; i < SESSIONS.length; i++) {
-      if (SESSIONS[i].id === state.activeId) return SESSIONS[i];
+      if (SESSIONS[i].id === state.activeId) {
+        /* 互发关着的时候，「我的电脑/手机」等于不存在 */
+        if (SESSIONS[i].type === 'peer' && !state.lanRelay) return SESSIONS[0];
+        return SESSIONS[i];
+      }
     }
     return SESSIONS[0];
   }
@@ -814,6 +913,8 @@
 
     const q = (state.search || '').trim().toLowerCase();
     const list = SESSIONS.filter(function (item) {
+      /* 互发关着：列表里不出现「我的电脑/手机」 */
+      if (item.type === 'peer' && !state.lanRelay) return false;
       if (state.sessionFilter === 'friend') return item.type === 'friend';
       if (state.sessionFilter === 'group') return item.type === 'group';
       return true;
@@ -853,6 +954,10 @@
       const top = el('div', 'session-top');
       const nameWrap = el('span', 'session-name-wrap');
       nameWrap.appendChild(el('span', 'session-name', session.name));
+      /* 「我的电脑」这条只在局域网互发，标一下，别跟发给 DSH 的会话搞混 */
+      if (session.type === 'peer') {
+        nameWrap.appendChild(el('span', 'session-tag is-lan', '局域网互发·测试'));
+      }
       if (session.pinned) nameWrap.appendChild(el('span', 'session-pin', '置顶'));
       top.appendChild(nameWrap);
       top.appendChild(el('span', 'session-time', last ? last.time : ''));
@@ -927,6 +1032,7 @@
      ========================================================== */
   const PEER_KEY = 'dsh.peer.base';
   const PEER_SINCE_KEY = 'dsh.peer.since';
+  const PEER_EPOCH_KEY = 'dsh.peer.epoch';
   const PEER_CID_KEY = 'dsh.peer.cid';
 
   function peerClientId() {
@@ -954,6 +1060,7 @@
     cid: '',
     base: '',
     since: 0,
+    epoch: '',
     online: false,
     generation: 0,
     timer: 0,
@@ -964,6 +1071,7 @@
   window.__dshSessions = SESSIONS;
 
   function peerSession() {
+    if (!state.lanRelay) return null;
     return SESSIONS.find(function (item) { return item.type === 'peer'; });
   }
 
@@ -1038,22 +1146,40 @@
     }
   }
 
-  async function peerSend(text) {
+  /** 「我的电脑」会话头部：去掉峰谷倒计时和「在线」绿点，只留状态字。
+      局域网互发跟 DSH 模型/计价无关，这些元素放这里没意义还误导。 */
+  function paintPeerHeader() {
+    const isPeer = activeSession().type === 'peer';
+    const slot = document.getElementById('slotNow');
+    const div = document.getElementById('chatStatusDiv');
+    const dot = document.getElementById('chatOnlineDot');
+    if (slot) slot.hidden = isPeer;
+    if (div) div.hidden = isPeer;
+    if (dot) dot.hidden = isPeer;
+  }
+
+  async function peerSend(text, extra) {
     const url = peerUrl('/send');
     if (!url) {
       showToast('先设置电脑地址');
       return false;
     }
     try {
+      const body = {
+        role: peer.role,
+        cid: peerClientId(),
+        text: text || '',
+        time: nowTime(),
+      };
+      if (extra && typeof extra === 'object') {
+        if (extra.kind) body.kind = extra.kind;
+        if (extra.audio) body.audio = extra.audio;
+        if (extra.duration) body.duration = extra.duration;
+      }
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          role: peer.role,
-          cid: peerClientId(),
-          text: text,
-          time: nowTime(),
-        }),
+        body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error('bad status');
       peer.online = true;
@@ -1067,15 +1193,38 @@
     }
   }
 
+  /** 把本机录的语音（dataURL）传到 peer 服务，拿回一个 id 供对面下载播放 */
+  async function peerUploadVoice(dataUrl) {
+    const url = peerUrl('/voice-upload');
+    if (!url) return '';
+    const blob = dataUrlToBlob(dataUrl);
+    if (!blob) return '';
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': blob.type || 'audio/wav' },
+        body: blob,
+      });
+      if (!res.ok) throw new Error('bad status');
+      const data = await res.json().catch(function () { return {}; });
+      return data && data.id ? String(data.id) : '';
+    } catch (err) {
+      return '';
+    }
+  }
+
   function peerReceive(message) {
     const session = peerSession();
     if (!session) return;
 
     session.messages.push({
       from: 'her',
-      text: message.text,
+      text: message.text || '',
       time: message.time || nowTime(),
       state: 'ok',
+      kind: message.kind === 'voice' ? 'voice' : undefined,
+      peerAudio: message.audio || undefined,
+      duration: message.duration || undefined,
     });
     saveState();
 
@@ -1093,7 +1242,10 @@
        所以那种情况这里闭嘴，只让服务弹。 */
     const nativeHandles = !!(state.bgDelivery && window.DshNative && peerAddress());
     if (!nativeHandles && document.visibilityState === 'hidden') {
-      notifyUser(session.name + ' 发来消息', message.text);
+      const 提示 = message.kind === 'voice'
+        ? '[语音] ' + (message.duration || '') + '"'
+        : (message.text || '');
+      notifyUser(session.name + ' 发来消息', 提示);
     }
   }
 
@@ -1112,6 +1264,18 @@
 
       const data = await res.json();
       const list = data.messages || [];
+
+      /* 服务端重启过（epoch 变了）→ 游标作废，从当前 last 重新开始 */
+      if (data.epoch && data.epoch !== peer.epoch) {
+        peer.epoch = String(data.epoch);
+        peer.since = Number(data.last || 0);
+        try {
+          window.localStorage.setItem(PEER_EPOCH_KEY, peer.epoch);
+          window.localStorage.setItem(PEER_SINCE_KEY, String(peer.since));
+        } catch (err) {
+          /* ignore */
+        }
+      }
 
       if (!peer.online) {
         peer.online = true;
@@ -1149,24 +1313,41 @@
     });
   }
 
-  /** 首次连接先问服务端"现在到几号了"，否则会把历史消息当成新消息回放 */
+  /** 首次连接先问服务端「现在到几号了」，否则会把历史消息当成新消息回放。
+      serve.py 每次重启序号会归零，所以用 epoch 兜底：epoch 变了就把 since 归零，
+      避免 localStorage 里的旧序号（可能大于新进程的全部序号）导致一条都收不到。 */
   async function peerBootstrap() {
-    if (peer.since) return;
-
-    try {
-      peer.since = Number(window.localStorage.getItem(PEER_SINCE_KEY) || 0);
-    } catch (err) {
-      peer.since = 0;
+    if (!peer.since) {
+      try {
+        peer.since = Number(window.localStorage.getItem(PEER_SINCE_KEY) || 0);
+        peer.epoch = window.localStorage.getItem(PEER_EPOCH_KEY) || '';
+      } catch (err) {
+        peer.since = 0;
+        peer.epoch = '';
+      }
     }
-    if (peer.since) return;
 
     try {
       const info = await fetch(peerUrl('/info'), { cache: 'no-store' }).then(function (r) {
         return r.json();
       });
-      peer.since = Number(info.last || 0);
+      const epoch = String(info.epoch || '');
+      if (epoch && epoch !== peer.epoch) {
+        /* 服务端重启过了，序号重来，游标作废 */
+        peer.epoch = epoch;
+        peer.since = Number(info.last || 0);
+      } else if (!peer.since) {
+        peer.since = Number(info.last || 0);
+        peer.epoch = epoch;
+      }
+      try {
+        window.localStorage.setItem(PEER_EPOCH_KEY, peer.epoch);
+        window.localStorage.setItem(PEER_SINCE_KEY, String(peer.since));
+      } catch (err) {
+        /* ignore */
+      }
     } catch (err) {
-      peer.since = 0;
+      /* 连不上就先保持现状，等 peerLoop 重试 */
     }
   }
 
@@ -1404,8 +1585,7 @@
 
   /* App 里按系统返回键时，先问这里：有浮层/多选/引用就先关掉，别直接退页面 */
   window.DshHandleBack = function () {
-    const scanLayer = document.getElementById('scanLayer');
-    if (scanLayer && !scanLayer.hidden) {
+    if (currentPage() === 'scan') {
       closeScan();
       return true;
     }
@@ -1458,6 +1638,7 @@
     } else {
       setTyping(waitingSession === session);
     }
+    paintPeerHeader();
 
     const avatar = document.getElementById('chatAvatar');
     if (avatar) {
@@ -1476,6 +1657,12 @@
       updateSelectBar();
       return;
     }
+
+    /* 最后一条「对方」消息：只有它下面挂电脑端算的真实消耗，历史消息用本地估算 */
+    let 最后对方 = -1;
+    session.messages.forEach(function (m, i) {
+      if (m.from !== 'me') 最后对方 = i;
+    });
 
     session.messages.forEach(function (msg, index) {
       const isMe = msg.from === 'me';
@@ -1519,31 +1706,61 @@
 
       const body = el('div', 'msg-body');
 
+      /* 老数据兜底：有 duration 却没文字、也没标 kind 的，按语音渲染，
+         否则会渲染成一个空白气泡（之前互发语音留下的脏数据就是这样） */
+      const 是语音 = msg.kind === 'voice' || (!msg.text && msg.duration);
+
       let bubble;
-      if (msg.kind === 'voice') {
-        bubble = el('div', 'bubble bubble-voice' + (msg.audio ? ' has-audio' : ''));
+      if (是语音) {
+        bubble = el('div', 'bubble bubble-voice' + ((msg.audio || msg.peerAudio) ? ' has-audio' : ''));
         bubble.innerHTML =
           '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.6 10v4M8.4 7.4v9.2M12 4.8v14.4M15.6 8v8M19.4 10.4v3.2"/></svg>';
-        bubble.appendChild(el('span', 'voice-dur', msg.duration + '"'));
-        bubble.style.minWidth = Math.min(190, 66 + msg.duration * 14) + 'px';
+        bubble.appendChild(el('span', 'voice-dur', (msg.duration || 0) + '"'));
+        bubble.style.minWidth = Math.min(190, 66 + (msg.duration || 0) * 14) + 'px';
         bubble.addEventListener('click', function (event) {
           if (state.selectMode) return;
           event.stopPropagation();
           playVoice(msg, bubble);
         });
+        body.appendChild(bubble);
       } else {
-        bubble = el('div', 'bubble');
-        if (msg.quote) bubble.appendChild(quoteBlock(msg.quote));
-        bubble.appendChild(el('span', 'bubble-text', msg.text));
+        const 段们 = 拆分段落(msg.text);
+        /* 逐段显示：只画已经「冒出来」的那几段 */
+        const 显示到 = typeof msg._shown === 'number'
+          ? Math.max(1, Math.min(msg._shown, 段们.length))
+          : 段们.length;
+        const 要画 = 段们.slice(0, 显示到);
+        if (要画.length <= 1) {
+          bubble = el('div', 'bubble');
+          if (msg.quote) bubble.appendChild(quoteBlock(msg.quote));
+          /* 完全没有内容的消息（老数据/异常）别渲染成空气泡 */
+          bubble.appendChild(el('span', 'bubble-text', 要画[0] || msg.text || '（空消息）'));
+          body.appendChild(bubble);
+        } else {
+          /* 一条回复里有几段就几个气泡，头像只挂一次、时间/消耗挂最后 */
+          要画.forEach(function (段, 序号) {
+            const 泡 = el('div', 'bubble');
+            if (序号 === 0 && msg.quote) 泡.appendChild(quoteBlock(msg.quote));
+            泡.appendChild(el('span', 'bubble-text', 段));
+            body.appendChild(泡);
+            bubble = 泡;
+          });
+        }
       }
-      body.appendChild(bubble);
+
+      /* 语音下面挂一行转写文字：她说的也是文字，看得见才好回 */
+      if (是语音 && msg.transcript) {
+        const 文 = String(msg.transcript);
+        const 是错 = 文.indexOf('失败') >= 0 || 文.indexOf('（') === 0;
+        body.appendChild(el('div', 'voice-text' + (是错 ? ' is-error' : ''), 文));
+      }
 
       /* 气泡下方：两边都显示时间；token 只在对方（左）显示 */
       const meta = el('div', 'msg-meta');
       meta.appendChild(el('span', 'msg-time', msg.time));
       /* 只有跟小鱼的对话才显示消耗；对端设备发的消息不算 token */
       if (!isMe && session.type !== 'peer') {
-        meta.appendChild(el('span', 'msg-token', tokensLabel(msg)));
+        meta.appendChild(el('span', 'msg-token', tokensLabel(msg, index === 最后对方)));
       }
       body.appendChild(meta);
 
@@ -1605,7 +1822,7 @@
           ],
           function (key) {
             if (key === 'copy') copyMessage(msg);
-            else if (key === 'toText') showToast('转文字 · 暂未开发');
+            else if (key === 'toText') transcribeVoice(msg, true);
             else if (key === 'quote') setQuote(msg, session);
             else if (key === 'multi') enterSelect(index);
             else if (key === 'delete') deleteMessage(index);
@@ -1752,6 +1969,13 @@
     saveState();
     renderChat();
     showToast('已删除 ' + n + ' 条');
+  }
+
+  /** 聊天区现在是不是贴着底部（用来决定新内容要不要自动跟滚） */
+  function 概念在底部() {
+    const box = document.getElementById('chatScroll');
+    if (!box) return true;
+    return box.scrollHeight - box.scrollTop - box.clientHeight < 90;
   }
 
   function scrollChatToBottom() {
@@ -2015,7 +2239,9 @@
   let playingAudio = null;
 
   function playVoice(msg, bubble) {
-    if (!msg.audio) {
+    /* 本机录的用 dataURL；对端设备发来的用 peer 服务上的 /voice/<id> */
+    const 源 = msg.audio || (msg.peerAudio ? peerUrl('/voice/' + msg.peerAudio) : '');
+    if (!源) {
       showToast('这条语音没录上（旧版本发的）');
       return;
     }
@@ -2028,7 +2254,7 @@
       });
     }
 
-    const audio = new Audio(msg.audio);
+    const audio = new Audio(源);
     playingAudio = audio;
     bubble.classList.add('is-playing');
 
@@ -2161,6 +2387,80 @@
   }
 
   /** 去管道问一句「你在不在」，顺便把各处状态刷新一遍 */
+  /** 把 state.wallet 画到首页用量卡上（没有数据就显示占位，不白屏） */
+  function paintWallet() {
+    const card = document.getElementById('walletCard');
+    if (!card) return;
+    const w = state.wallet;
+    const 有 = !!(w && typeof w === 'object');
+
+    const put = function (id, text, cls) {
+      const el2 = document.getElementById(id);
+      if (!el2) return;
+      el2.textContent = text;
+      if (cls !== undefined) el2.className = 'wallet-value ' + cls;
+    };
+
+    if (!有) {
+      card.classList.add('is-empty');
+      put('walletBalance', '还没连上');
+      put('walletToday', '—', 'wallet-dim');
+      put('walletPeak', '—', 'wallet-peak');
+      const stale0 = document.getElementById('walletStale');
+      if (stale0) stale0.hidden = true;
+      return;
+    }
+
+    card.classList.remove('is-empty');
+    /* 余额是主角；本次消耗不在这儿，挂在每条对话下面 */
+    put('walletBalance', w.balance == null ? '—' : formatMoney(w.balance));
+    put('walletToday', formatMoney(w.todayUsage), 'wallet-dim');
+
+    const 峰 = String(w.peakText || '');
+    const peakEl = document.getElementById('walletPeak');
+    if (peakEl) {
+      peakEl.textContent = 峰 || '—';
+      peakEl.className = 'wallet-value wallet-peak' + (峰 === '高峰' ? ' is-peak' : 峰 === '谷价' ? ' is-valley' : '');
+    }
+
+    const stale = document.getElementById('walletStale');
+    if (stale) stale.hidden = walletFresh();
+  }
+
+  /** 从管道取电脑端推过来的钱包数据（余额 / 上一轮消耗 / 今日已用 / 峰谷） */
+  async function 拉钱包(cfg) {
+    if (!cfg || !cfg.base) return;
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? window.setTimeout(function () { ctl.abort(); }, 6000) : null;
+    try {
+      const res = await fetch(cfg.base + '/wallet', {
+        headers: { 'X-DSH-Token': cfg.token || '' },
+        cache: 'no-store',
+        signal: ctl ? ctl.signal : undefined,
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(function () { return null; });
+      if (!data || !data.ok || !data.wallet) return;
+      const 变了 = JSON.stringify(state.wallet) !== JSON.stringify(data.wallet);
+      state.wallet = data.wallet;
+      state.walletAt = Date.now();
+      if (变了) {
+        paintWallet();
+        /* 消息下面的金额也要跟着换。这里不能按当前页面判断：
+           钱包通常比进聊天页先到/后到，判断不稳；DOM 一直在，直接重绘就行 */
+        try {
+          renderChat();
+        } catch (err) {
+          /* 还没进聊天也可能会报，忽略 */
+        }
+      }
+    } catch (err) {
+      /* 拿不到就算了，界面显示占位 */
+    } finally {
+      if (timer) window.clearTimeout(timer);
+    }
+  }
+
   async function checkPipeStatus() {
     const cfg = readPipeConfig();
     if (!cfg.base) {
@@ -2178,6 +2478,8 @@
         signal: ctl ? ctl.signal : undefined,
       });
       state.pipeStatus = res.ok ? 'online' : 'offline';
+      /* 顺手把钱包数据带回来（同一个管道，15 秒一次正好） */
+      if (res.ok) 拉钱包(cfg);
     } catch (err) {
       state.pipeStatus = 'offline';
     } finally {
@@ -2323,11 +2625,13 @@
     const 文 = String(text || '').trim();
     if (!文) return;
 
-    session.messages.push({ from: 'her', text: 文, time: nowTime(), state: 'ok' });
+    const msg = { from: 'her', text: 文, time: nowTime(), state: 'ok' };
+    session.messages.push(msg);
     stopWaiting();
 
     const 正在看 = activeSession() === session && document.visibilityState !== 'hidden';
     if (正在看) {
+      开始逐段显示(msg);
       saveState();
       renderChat();
       scrollChatToBottom();
@@ -2341,6 +2645,188 @@
 
     if (document.visibilityState === 'hidden') {
       notifyUser(session.name, 文.slice(0, 80));
+    }
+  }
+
+  /** dataURL → Blob，上传音频用 */
+  function dataUrlToBlob(dataUrl) {
+    const 逗号 = String(dataUrl || '').indexOf(',');
+    if (逗号 < 0) return null;
+    const meta = dataUrl.slice(0, 逗号);
+    const body = dataUrl.slice(逗号 + 1);
+    const mime = (meta.match(/data:([^;]+)/) || [])[1] || 'audio/webm';
+    try {
+      const bin = window.atob(body);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return new Blob([arr], { type: mime });
+    } catch (err) {
+      return null;
+    }
+  }
+
+  /** 把任意浏览器能播的音频 Blob 解码成 16kHz 16bit 单声道 WAV（腾讯云只认 wav） */
+  function convertToWav(blob) {
+    return new Promise(function (resolve) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) {
+        resolve(null);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = function () {
+        const ctx = new AC();
+        ctx.decodeAudioData(reader.result, function (buffer) {
+          try {
+            const targetRate = 16000;
+            const ch = 1;
+            const len = Math.floor(buffer.duration * targetRate);
+            const offline = new OfflineAudioContext(ch, len, targetRate);
+            const src = offline.createBufferSource();
+            src.buffer = buffer;
+            src.connect(offline.destination);
+            src.start(0);
+            offline.startRendering().then(function (rendered) {
+              const data = rendered.getChannelData(0);
+              const pcm = new Int16Array(data.length);
+              for (let i = 0; i < data.length; i++) {
+                let s = Math.max(-1, Math.min(1, data[i]));
+                pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+              }
+              const wav = encodeWav(pcm, targetRate);
+              resolve(wav);
+            }).catch(function () { resolve(null); });
+          } catch (err) {
+            resolve(null);
+          }
+        }, function () { resolve(null); });
+      };
+      reader.onerror = function () { resolve(null); };
+      reader.readAsArrayBuffer(blob);
+    });
+  }
+
+  /** 16bit 单声道 PCM → WAV 字节（小端） */
+  function encodeWav(samples, sampleRate) {
+    const buffer = new ArrayBuffer(44 + samples.length * 2);
+    const view = new DataView(buffer);
+    function wstr(off, s) {
+      for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i));
+    }
+    wstr(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length * 2, true);
+    wstr(8, 'WAVE');
+    wstr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    wstr(36, 'data');
+    view.setUint32(40, samples.length * 2, true);
+    let off = 44;
+    for (let i = 0; i < samples.length; i++) {
+      view.setInt16(off, samples[i], true);
+      off += 2;
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  /** 语音：传到电脑上转成文字（电脑那边调识别服务），转出来直接进队列 */
+  async function transcribeVoice(msg, 手动) {
+    if (!msg || msg.kind !== 'voice') return false;
+
+    /* 语音转文字关着的时候不自动转（除非手动点了「转文字」） */
+    if (!手动 && !state.voice.stt) {
+      msg.transcript = '（语音转文字已关闭）';
+      renderChat();
+      return false;
+    }
+
+    const cfg = readPipeConfig();
+    if (!cfg.base || !cfg.token) {
+      if (手动) showToast('先连上管道才能转文字');
+      msg.transcript = '（没连上管道，没法转文字）';
+      renderChat();
+      return false;
+    }
+    if (!msg.audio) {
+      if (手动) showToast('这条语音没有录音数据');
+      return false;
+    }
+
+    const blob = dataUrlToBlob(msg.audio);
+    if (!blob) return false;
+
+    msg.transcript = '正在转文字…';
+    renderChat();
+    if (手动) showToast('正在转文字…');
+
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? window.setTimeout(function () { ctl.abort(); }, 60000) : null;
+
+    try {
+      const form = new FormData();
+      /* 统一转成 16k WAV 再上传：电脑本机 ASR（asr_cli.py）只吃 WAV，
+         云端识别大多也吃 WAV，转成 WAV 两边都能用 */
+      const v = state.voice || {};
+      let 上传Blob = blob;
+      let 后缀 = blob.type.indexOf('wav') >= 0 ? 'wav' : 'webm';
+      if (blob.type.indexOf('wav') < 0) {
+        const wav = await convertToWav(blob);
+        if (wav) {
+          上传Blob = wav;
+          后缀 = 'wav';
+        }
+      }
+      form.append('file', 上传Blob, 'voice.' + 后缀);
+
+      /* 把识别服务设置带给管道。本机（离线）模式什么都不用带，
+         管道默认就走本机 ASR —— 少发几个头，CORS 预检也更容易过。 */
+      const headers = { 'X-DSH-Token': cfg.token };
+      /* 互发会话里的语音转文字只给自己看，绝不能进 DSH 队列
+         （之前长按「转文字」会把「我的电脑」的语音喂给 DSH，就是这条漏的） */
+      const 是互发会话 = activeSession().type === 'peer';
+      if (state.dryMode || 是互发会话) headers['X-DSH-Dry'] = '1';
+      const 用本机 = !v.provider || v.provider === 'local';
+      if (!用本机) {
+        headers['X-STT-Provider'] = v.provider;
+        if (v.key) headers['X-STT-Key'] = v.key;
+        if (v.base) headers['X-STT-Base'] = v.base;
+        if (v.model) headers['X-STT-Model'] = v.model;
+      }
+
+      const res = await fetch(cfg.base + '/voice', {
+        method: 'POST',
+        headers: headers,
+        body: form,
+        signal: ctl ? ctl.signal : undefined,
+      });
+      const data = await res.json().catch(function () { return {}; });
+
+      if (data && data.ok && data.text) {
+        msg.transcript = data.text;
+        saveState();
+        renderChat();
+        return true;
+      }
+
+      msg.transcript = '（转文字失败：' + String((data && data.error) || '未知原因') + '）';
+      saveState();
+      renderChat();
+      if (手动) showToast('转文字失败');
+      return false;
+    } catch (err) {
+      const 名 = err && err.name === 'AbortError' ? '超时' : String((err && err.message) || err);
+      msg.transcript = '（转文字失败：' + 名 + '）';
+      saveState();
+      renderChat();
+      if (手动) showToast('转文字失败：' + 名);
+      return false;
+    } finally {
+      if (timer) window.clearTimeout(timer);
     }
   }
 
@@ -2363,7 +2849,9 @@
     try {
       const res = await fetch(cfg.base + '/say', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token },
+        headers: state.dryMode
+          ? { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token, 'X-DSH-Dry': '1' }
+          : { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token },
         body: JSON.stringify({ from: 'app', text: msg.text }),
         signal: ctl ? ctl.signal : undefined,
       });
@@ -2397,7 +2885,20 @@
     scrollChatToBottom();
 
     if (session.type === 'peer') {
-      /* 发到局域网的另一台设备，不模拟回复 */
+      /* 发到局域网的另一台设备。语音就先传音频拿 id，再带 id 发过去，
+         对面点一下就能听（而不是只看到一个「[语音] N"」占位文字）。 */
+      if (msg.kind === 'voice' && msg.audio) {
+        peerUploadVoice(msg.audio).then(function (vid) {
+          return peerSend('', { kind: 'voice', audio: vid, duration: msg.duration })
+            .then(function (ok) {
+              if (!ok) {
+                msg.state = 'failed';
+                renderChat();
+              }
+            });
+        });
+        return msg;
+      }
       peerSend(msg.text).then(function (ok) {
         if (!ok) {
           msg.state = 'failed';
@@ -2408,10 +2909,21 @@
     }
 
     if (msg.kind === 'voice') {
-      /* 语音暂时只在本地：管道只传文字 */
+      /* 语音走 /voice：电脑那边转成文字送进 DSH，App 里留语音条可回放。
+         转文字关着或没配密钥时，只提示、不发任何占位符 —— 省得 DSH 收到
+         「[语音 N"]」这种没意义的东西，又原样弹回手机造成重复。 */
       msg.state = 'ok';
       saveState();
-      showToast('语音还发不出去（管道只传文字）');
+      if (session.type !== 'peer') {
+        if (state.voice && state.voice.stt) {
+          transcribeVoice(msg);
+        } else {
+          msg.transcript = '（语音转文字没开，这条没发出去）';
+          saveState();
+          renderChat();
+          if (state.voice && state.voice.stt === false) showToast('语音转文字没开');
+        }
+      }
       return msg;
     }
 
@@ -2422,6 +2934,26 @@
   function retryMessage(session, msg) {
     if (!isOnline()) {
       showToast('还是没有网络，等一下再试');
+      return;
+    }
+    /* 「我的电脑」是局域网互发，重发也走 peer，别串到管道发给 DSH */
+    if (session && session.type === 'peer') {
+      msg.state = 'sending';
+      renderChat();
+      if (msg.kind === 'voice' && msg.audio) {
+        peerUploadVoice(msg.audio).then(function (vid) {
+          return peerSend('', { kind: 'voice', audio: vid, duration: msg.duration })
+            .then(function (ok) {
+              msg.state = ok ? 'ok' : 'failed';
+              renderChat();
+            });
+        });
+        return;
+      }
+      peerSend(msg.text).then(function (ok) {
+        msg.state = ok ? 'ok' : 'failed';
+        renderChat();
+      });
       return;
     }
     pipeSendMessage(session, msg);
@@ -2645,7 +3177,7 @@
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     });
 
-    const isSub = page === 'settings' || page === 'editprofile' || page === 'chatdetail' || page === 'link' || page === 'newchat';
+    const isSub = page === 'settings' || page === 'editprofile' || page === 'chatdetail' || page === 'link' || page === 'scan' || page === 'newchat' || page === 'chatsettings';
     document.getElementById('phone').classList.toggle('is-sub', isSub);
 
     if (page !== 'chatdetail') {
@@ -2686,8 +3218,8 @@
 
       if (page === 'home') {
         window.history.replaceState({ page: 'home' }, '');
-      } else if (targetIsTab && beforeIsTab && before !== 'home') {
-        window.history.replaceState({ page: page }, ''); /* 一级页之间互切不叠层 */
+      } else if (targetIsTab && beforeIsTab) {
+        window.history.replaceState({ page: page }, ''); /* 一级页之间互切不叠层（含 home↔其它 tab） */
       } else {
         window.history.pushState({ page: page }, '');
       }
@@ -2704,18 +3236,8 @@
 
       if (activeSession().type === 'peer') {
         if (!peerAddress()) {
-          askText({
-            title: '填电脑的地址',
-            hint: '电脑上要开着 serve.py',
-            value: '',
-            placeholder: '例如 10.184.48.28:8080',
-            onDone: function (answer) {
-              if (!answer) return;
-              setPeerAddress(answer);
-              showToast('地址已保存');
-              peerStart();
-            },
-          });
+          /* 没填设备互传地址：不再弹窗强填，提示去「服务连接」里填（可不填） */
+          showToast('未连接：去「服务连接」填设备互传地址');
         } else {
           peerStart();
         }
@@ -2927,17 +3449,20 @@
      ========================================================== */
   const PIPE_BASE_KEY = 'dsh.pipe.base';
   const PIPE_TOKEN_KEY = 'dsh.pipe.token';
+  const PIPE_RELAY_KEY = 'dsh.relay.base';
 
   function readPipeConfig() {
     let base = '';
     let token = '';
+    let relay = '';
     try {
       base = window.localStorage.getItem(PIPE_BASE_KEY) || '';
       token = window.localStorage.getItem(PIPE_TOKEN_KEY) || '';
+      relay = window.localStorage.getItem(PIPE_RELAY_KEY) || '';
     } catch (err) {
       /* 隐私模式读不了，当空的 */
     }
-    return { base: base, token: token };
+    return { base: base, token: token, relay: relay };
   }
 
   function normalizePipeBase(raw) {
@@ -2957,8 +3482,13 @@
     const cfg = readPipeConfig();
     const base = document.getElementById('pipeBase');
     const token = document.getElementById('pipeToken');
+    const relay = document.getElementById('pipeRelay');
+    /* 互发关着就整块藏起来，不让人误填 */
+    const relayField = document.getElementById('pipeRelayField');
+    if (relayField) relayField.hidden = !state.lanRelay;
     if (base) base.value = cfg.base;
     if (token) token.value = cfg.token;
+    if (relay) relay.value = cfg.relay;
     paintPipeState('', cfg.base ? '还没连过，点一下「测试连接」' : '还没连接');
     if (cfg.base) checkPipeStatus();
   }
@@ -3013,16 +3543,26 @@
   function savePipeConfig() {
     const baseEl = document.getElementById('pipeBase');
     const tokenEl = document.getElementById('pipeToken');
+    const relayEl = document.getElementById('pipeRelay');
     const base = normalizePipeBase(baseEl ? baseEl.value : '');
     const token = (tokenEl ? tokenEl.value : '').trim();
+    const relay = (relayEl ? relayEl.value : '').trim();
     try {
       window.localStorage.setItem(PIPE_BASE_KEY, base);
       window.localStorage.setItem(PIPE_TOKEN_KEY, token);
+      window.localStorage.setItem(PIPE_RELAY_KEY, relay);
     } catch (err) {
       /* 存不下就算了，别炸 */
     }
     if (baseEl) baseEl.value = base;
-    return { base: base, token: token };
+    /* 设备互传地址（可空）同步给「我的电脑」会话用；空了就清掉 peer 地址 */
+    if (relay) {
+      setPeerAddress(relay);
+    } else {
+      try { window.localStorage.removeItem(PEER_KEY); } catch (err) { /* ignore */ }
+      peer.base = '';
+    }
+    return { base: base, token: token, relay: relay };
   }
 
   function bindPipePage() {
@@ -3159,26 +3699,8 @@
   }
 
   function bindNewChat() {
-    const plus = document.getElementById('newChatBtn');
-    if (plus) {
-      plus.addEventListener('click', function () {
-        openPopMenu(
-          plus,
-          [
-            { key: 'chat', label: '创建聊天' },
-            { key: 'group', label: '创建群聊' },
-          ],
-          function (key) {
-            if (key === 'group') {
-              showToast('建群 · 暂未开发');
-              return;
-            }
-            fillNewChatPage();
-            go('newchat');
-          },
-        );
-      });
-    }
+    /* 「添加好友」先不做：按钮上挂了 data-toast，点一下弹提示就够了，
+       这里不再挂点击事件（否则会和 data-toast 同时触发）。 */
 
     const avatarBtn = document.getElementById('newChatAvatar');
     const fileInput = document.getElementById('newChatFile');
@@ -3230,7 +3752,7 @@
         return '';
       };
       const base = 取('b');
-      if (base) return { base: base, token: 取('t') };
+      if (base) return { base: base, token: 取('t'), relay: 取('r') };
     }
 
     /* 兜底：扫到的是个普通网址，就当管道地址用 */
@@ -3259,8 +3781,27 @@
 
   function closeScan() {
     stopScan();
-    const layer = document.getElementById('scanLayer');
-    if (layer) layer.hidden = true;
+    if (currentPage() !== 'scan') return;
+    /* scan 是从 link pushState 叠上来的，回 link 应该是「回退一步」，不是重新进一层。
+       这里同步把 DOM 切到 link（fromHistory 让它别再 pushState），同时把 history 栈里
+       的 scan 层弹掉。单独用 history.back() 在 WebView 里 popstate 是异步的，会和
+       紧跟的 applyScanned 竞态，导致退出后又跳回扫一扫。 */
+    if (window.history.length > 1 &&
+        window.history.state && window.history.state.page === 'scan') {
+      window.history.back();
+    }
+    go('link', { fromHistory: true });
+  }
+
+  /** 展开「手动填写」，扫完或者点「局域网地址」之后用得上 */
+  function 展开手动填写() {
+    const body = document.getElementById('connFoldBody');
+    const toggle = document.getElementById('connFoldToggle');
+    const fold = document.getElementById('connFold');
+    if (!body || !toggle) return;
+    body.hidden = false;
+    toggle.setAttribute('aria-expanded', 'true');
+    if (fold) fold.classList.add('is-open');
   }
 
   function applyScanned(text) {
@@ -3272,9 +3813,12 @@
 
     const baseEl = document.getElementById('pipeBase');
     const tokenEl = document.getElementById('pipeToken');
+    const relayEl = document.getElementById('pipeRelay');
+    展开手动填写();
     const base = normalizePipeBase(结果.base);
     if (baseEl) baseEl.value = base;
     if (tokenEl && 结果.token) tokenEl.value = 结果.token;
+    if (relayEl && 结果.relay) relayEl.value = 结果.relay;
 
     savePipeConfig();
 
@@ -3284,6 +3828,60 @@
     }
     showToast('扫到了，正在连接…');
     testPipe();
+  }
+
+  /** 相册里的图 → 解出二维码（不在相机画面里也能用） */
+  function readQrFromImage(file) {
+    if (!file) return;
+    const tip = document.getElementById('scanTip');
+    if (tip) tip.textContent = '正在认这张图…';
+
+    const reader = new FileReader();
+    reader.onload = function () {
+      const raw = reader.result;
+      const img = new Image();
+
+      img.onload = function () {
+        /* 图太大就缩一下，jsQR 更快也更稳 */
+        const max = 1400;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+
+        let code = null;
+        try {
+          const data = ctx.getImageData(0, 0, w, h);
+          code = window.jsQR ? window.jsQR(data.data, w, h, { inversionAttempts: 'attemptBoth' }) : null;
+        } catch (err) {
+          code = null;
+        }
+
+        if (code && code.data) {
+          closeScan();
+          applyScanned(code.data);
+          return;
+        }
+        if (tip) tip.textContent = '这张图里没找到二维码，换一张试试';
+      };
+
+      img.onerror = function () {
+        if (tip) tip.textContent = '这张图打不开，换一张试试';
+      };
+
+      img.src = raw;
+    };
+
+    reader.onerror = function () {
+      if (tip) tip.textContent = '读不到这张图，换一张试试';
+    };
+
+    reader.readAsDataURL(file);
   }
 
   function scanLoop() {
@@ -3323,10 +3921,9 @@
   }
 
   async function openScan() {
-    const layer = document.getElementById('scanLayer');
     const video = document.getElementById('scanVideo');
     const tip = document.getElementById('scanTip');
-    if (!layer || !video) return;
+    if (!video) return;
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showToast('这个环境不支持相机（真机上才行）');
@@ -3337,8 +3934,8 @@
       return;
     }
 
-    layer.hidden = false;
     if (tip) tip.textContent = '在电脑上打开 DSH → 设置 → 鲸与鱼 → 绑定 → 显示二维码';
+    go('scan');
 
     try {
       scanStream = await navigator.mediaDevices.getUserMedia({
@@ -3346,7 +3943,28 @@
         audio: false,
       });
       video.srcObject = scanStream;
-      await video.play();
+
+      /* WebView 有时会拦住自动播放（画面中间出个大播放按钮），
+         拦了就提示点一下，并挂一次点击兜底 */
+      const 起播 = function () {
+        const p = video.play();
+        if (p && typeof p.catch === 'function') {
+          p.catch(function () {
+            if (tip) tip.textContent = '点一下画面开始（相机被浏览器拦着没自动播）';
+          });
+        }
+      };
+      video.onclick = 起播;
+      起播();
+
+      /* 2.5 秒还没出画面就说清楚，别让人对着黑屏猜 */
+      window.setTimeout(function () {
+        if (scanStream && !video.videoWidth && tip) {
+          tip.textContent = '相机没出画面：点一下画面试试；还不行就是系统没给相机权限';
+        }
+      }, 2500);
+
+      await video.play().catch(function () {});
       scanLoop();
     } catch (err) {
       if (tip) {
@@ -3362,8 +3980,290 @@
         openScan();
       });
     }
+    const fold = document.getElementById('connFold');
+    const foldToggle = document.getElementById('connFoldToggle');
+    const foldBody = document.getElementById('connFoldBody');
+    if (foldToggle && foldBody) {
+      foldToggle.addEventListener('click', function () {
+        const 要开 = foldBody.hidden;
+        foldBody.hidden = !要开;
+        foldToggle.setAttribute('aria-expanded', 要开 ? 'true' : 'false');
+        if (fold) fold.classList.toggle('is-open', 要开);
+      });
+    }
+
     const cancel = document.getElementById('scanCancel');
     if (cancel) cancel.addEventListener('click', closeScan);
+
+    const album = document.getElementById('scanAlbum');
+    const fileInput = document.getElementById('scanFile');
+    if (album && fileInput) {
+      album.addEventListener('click', function () {
+        fileInput.click();
+      });
+      fileInput.addEventListener('change', function () {
+        readQrFromImage(fileInput.files && fileInput.files[0]);
+        fileInput.value = '';
+      });
+    }
+  }
+
+
+  /* ==========================================================
+     聊天设置页：后台推送 / 消耗显示 / 语音（+ 转文字 + 识别服务）
+     ========================================================== */
+  function paintChatSettings() {
+    const v = state.voice;
+
+    const bg = document.getElementById('bgDelivery');
+    if (bg) bg.checked = !!state.bgDelivery;
+
+    const dry = document.getElementById('dryMode');
+    if (dry) dry.checked = !!state.dryMode;
+
+    const lan = document.getElementById('lanRelay');
+    if (lan) lan.checked = !!state.lanRelay;
+
+    const cost = document.getElementById('costMode');
+    if (cost) cost.checked = !!state.costMode;
+    const costHint = document.getElementById('costHint');
+    if (costHint) costHint.textContent = '当前：' + (state.costMode ? '金额 ¥' : 'Token');
+
+    const voiceOn = document.getElementById('voiceOn');
+    if (voiceOn) voiceOn.checked = !!v.on;
+
+    const sttBlock = document.getElementById('sttBlock');
+    if (sttBlock) sttBlock.hidden = !v.on;
+
+    const sttOn = document.getElementById('sttOn');
+    if (sttOn) sttOn.checked = !!v.stt;
+
+    const serviceBlock = document.getElementById('sttServiceBlock');
+    if (serviceBlock) serviceBlock.hidden = !(v.on && v.stt);
+
+    const provider = document.getElementById('sttProvider');
+    if (provider) provider.value = v.provider || 'local';
+
+    const isCustom = (v.provider || '') === 'custom';
+    const isLocal = (v.provider || '') === 'local';
+    const isTencent = (v.provider || '') === 'tencent';
+    const baseBlock = document.getElementById('sttBaseBlock');
+    if (baseBlock) baseBlock.hidden = !isCustom;
+    const modelBlock = document.getElementById('sttModelBlock');
+    if (modelBlock) modelBlock.hidden = !isCustom;
+
+    /* 腾讯云要 SecretId / SecretKey 两个，其它服务一个密钥框；本机全都不要 */
+    const tencentIdBlock = document.getElementById('sttTencentBlock');
+    if (tencentIdBlock) tencentIdBlock.hidden = !isTencent;
+    const tencentKeyBlock = document.getElementById('sttTencentKeyBlock');
+    if (tencentKeyBlock) tencentKeyBlock.hidden = !isTencent;
+    const keyBlock = document.getElementById('sttKeyBlock');
+    if (keyBlock) keyBlock.hidden = isLocal || isTencent;
+
+    const base = document.getElementById('sttBase');
+    if (base && base.value !== (v.base || '')) base.value = v.base || '';
+    const model = document.getElementById('sttModel');
+    if (model && model.value !== (v.model || '')) model.value = v.model || '';
+
+    /* 已存的 key 是「SecretId:SecretKey」时，腾讯云两个框自动拆开填 */
+    const 存Id = String(v.key || '').split(':')[0] || '';
+    const 存Key = String(v.key || '').indexOf(':') >= 0
+      ? String(v.key).slice(String(v.key).indexOf(':') + 1)
+      : '';
+    const idEl = document.getElementById('sttSecretId');
+    if (idEl && document.activeElement !== idEl) {
+      idEl.value = isTencent ? 存Id : '';
+      idEl.type = 存Id ? 'password' : 'text';
+    }
+    const keyEl2 = document.getElementById('sttSecretKey');
+    if (keyEl2 && document.activeElement !== keyEl2) {
+      keyEl2.value = isTencent ? 存Key : '';
+      keyEl2.type = 存Key ? 'password' : 'text';
+    }
+
+    const key = document.getElementById('sttKey');
+    const label = document.getElementById('sttKeyLabel');
+    if (label) {
+      label.textContent = '密钥（API Key）';
+    }
+    if (key) {
+      if (document.activeElement !== key) {
+        key.value = v.provider === 'tencent' ? '' : (v.key || '');
+        /* 存过的默认遮起来，点进来才明文 */
+        key.type = v.key ? 'password' : 'text';
+      }
+      key.placeholder = 'sk-…';
+    }
+  }
+
+  /** 语音按钮：关掉「语音」就整条收起来 */
+  function paintVoiceAvailability() {
+    const btn = document.getElementById('voiceToggle');
+    if (!btn) return;
+    btn.classList.toggle('is-hidden', !state.voice.on);
+    if (!state.voice.on) {
+      try { voiceOpen(false); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function bindChatSettings() {
+    const row = document.getElementById('chatSettingsRow');
+    if (row) {
+      row.addEventListener('click', function () {
+        paintChatSettings();
+        go('chatsettings');
+      });
+    }
+
+    /* 后台推送 / 消耗显示 原来绑在别处，这里重新接一遍（页面上只有这一份） */
+    const bg = document.getElementById('bgDelivery');
+    if (bg) {
+      bg.addEventListener('change', function () {
+        state.bgDelivery = !!bg.checked;
+        saveState();
+        paintChatSettings();
+        if (typeof paintDeliveryHint === 'function') paintDeliveryHint();
+      });
+    }
+
+    const lan = document.getElementById('lanRelay');
+    if (lan) {
+      lan.addEventListener('change', function () {
+        state.lanRelay = !!lan.checked;
+        saveState();
+        /* 关掉时如果正停在「我的电脑」上，退回小鱼；列表也要重新画 */
+        if (!state.lanRelay && activeSession().type === 'peer') {
+          state.activeId = SESSIONS[0].id;
+        }
+        renderSessions();
+        paintChatSettings();
+        showToast(state.lanRelay ? '已开启：会话列表里有「我的电脑」' : '已关闭局域网互发');
+      });
+    }
+
+    const dry = document.getElementById('dryMode');
+    if (dry) {
+      dry.addEventListener('change', function () {
+        state.dryMode = !!dry.checked;
+        saveState();
+        paintChatSettings();
+        showToast(state.dryMode ? '测试模式：消息不发给 DSH' : '测试模式已关');
+      });
+    }
+
+    const cost = document.getElementById('costMode');
+    if (cost) {
+      cost.addEventListener('change', function () {
+        state.costMode = !!cost.checked;
+        saveState();
+        paintChatSettings();
+        renderChat();
+      });
+    }
+
+    const voiceOn = document.getElementById('voiceOn');
+    if (voiceOn) {
+      voiceOn.addEventListener('change', function () {
+        state.voice.on = !!voiceOn.checked;
+        saveState();
+        paintChatSettings();
+        paintVoiceAvailability();
+      });
+    }
+
+    const sttOn = document.getElementById('sttOn');
+    if (sttOn) {
+      sttOn.addEventListener('change', function () {
+        state.voice.stt = !!sttOn.checked;
+        saveState();
+        paintChatSettings();
+      });
+    }
+
+    const provider = document.getElementById('sttProvider');
+    if (provider) {
+      provider.addEventListener('change', function () {
+        state.voice.provider = provider.value;
+        saveState();
+        paintChatSettings();
+      });
+    }
+
+    const key = document.getElementById('sttKey');
+    if (key) {
+      /* 编辑的时候明文，保存后再遮起来 */
+      key.addEventListener('focus', function () { key.type = 'text'; });
+      key.addEventListener('input', function () {
+        key.type = 'text';
+        const flash = document.getElementById('sttFlash');
+        if (flash) flash.textContent = '';
+      });
+    }
+
+    /* 腾讯云两个框：点进来也明文 */
+    ['sttSecretId', 'sttSecretKey'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('focus', function () { el.type = 'text'; });
+      el.addEventListener('input', function () {
+        el.type = 'text';
+        const flash = document.getElementById('sttFlash');
+        if (flash) flash.textContent = '';
+      });
+    });
+
+    const base = document.getElementById('sttBase');
+    if (base) base.addEventListener('input', function () { state.voice.base = base.value.trim(); });
+    const model = document.getElementById('sttModel');
+    if (model) model.addEventListener('input', function () { state.voice.model = model.value.trim(); });
+
+    const saveBtn = document.getElementById('sttSave');
+    if (saveBtn) {
+      saveBtn.addEventListener('click', function () {
+        const flash = document.getElementById('sttFlash');
+        const keyEl = document.getElementById('sttKey');
+        const isTencent = state.voice.provider === 'tencent';
+
+        let raw = '';
+        if (isTencent) {
+          const idEl = document.getElementById('sttSecretId');
+          const skEl = document.getElementById('sttSecretKey');
+          const sid = (idEl ? idEl.value : '').trim();
+          const sk = (skEl ? skEl.value : '').trim();
+          /* 打包成管道认的 SecretId:SecretKey */
+          raw = sid && sk ? sid + ':' + sk : (sid || sk);
+          if (skEl) { skEl.value = sk; skEl.type = 'password'; }
+        } else {
+          raw = (keyEl ? keyEl.value : '').trim();
+        }
+
+        state.voice.key = raw;
+        state.voice.base = (document.getElementById('sttBase') || {}).value || '';
+        state.voice.model = (document.getElementById('sttModel') || {}).value || '';
+        saveState();
+
+        if (keyEl) {
+          keyEl.value = isTencent ? '' : raw;
+          keyEl.type = 'password';  /* 保存后变 ***** */
+        }
+        if (flash) {
+          if (isTencent) {
+            const idEl = document.getElementById('sttSecretId');
+            const skEl = document.getElementById('sttSecretKey');
+            const sid = (idEl ? idEl.value : '').trim();
+            const sk = (skEl ? skEl.value : '').trim();
+            flash.textContent = !sid || !sk
+              ? 'SecretId 和 SecretKey 都要填'
+              : '已保存 ✓';
+          } else if (!raw) {
+            flash.textContent = '密钥是空的，语音转文字用不了';
+          } else {
+            flash.textContent = '已保存 ✓';
+          }
+        }
+        showToast('已保存');
+      });
+    }
   }
 
   function bindEvents() {
@@ -3372,6 +4272,10 @@
     bindPipePage();
     bindNewChat();
     bindScan();
+    bindChatSettings();
+    paintChatSettings();
+    paintWallet();
+    paintVoiceAvailability();
     startPipeWatch();
     startPipePoll();
 
