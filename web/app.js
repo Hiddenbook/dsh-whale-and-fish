@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.1.7';
-  const TEST_BUILD = 5;
+  const TEST_BUILD = 6;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -3042,6 +3042,19 @@
       actions.appendChild(actionItem(ICON_COMMENT, item.comments, function () { 评论动态(item.id); }));
       card.appendChild(actions);
 
+      /* 评论列表：谁说了什么，直接显示在动态下面 */
+      const commentList = item.commentList || [];
+      if (commentList.length) {
+        const box = el('div', 'moment-comments');
+        commentList.forEach(function (c) {
+          const row = el('div', 'moment-comment');
+          row.appendChild(el('span', 'moment-comment-who', c.who + '：'));
+          row.appendChild(el('span', 'moment-comment-text', c.text));
+          box.appendChild(row);
+        });
+        card.appendChild(box);
+      }
+
       list.appendChild(card);
     });
   }
@@ -3067,6 +3080,7 @@
       likes: m.likes,
       likedBy: Array.isArray(m.likedBy) ? m.likedBy : [],
       comments: m.comments,
+      commentList: Array.isArray(m.commentList) ? m.commentList : [],
       time: 相对时间(m.ts),
     };
   }
