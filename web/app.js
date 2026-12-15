@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.1.7';
-  const TEST_BUILD = 2;
+  const TEST_BUILD = 3;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -755,6 +755,14 @@
 
     if (!MOODS.length) {
       box.appendChild(el('li', 'mood-empty', EMPTY.moods));
+      return;
+    }
+
+    /* 小鱼写的一段话：只显示这一段，不要别的 */
+    if (MOODS.length === 1 && MOODS[0].text) {
+      const li = el('li', 'mood-item mood-text');
+      li.appendChild(el('span', 'mood-line', MOODS[0].text));
+      box.appendChild(li);
       return;
     }
 
@@ -3140,31 +3148,7 @@
     });
   }
 
-  /* ---------- 心情：从管道拉 feiyu-mood 的状态 ---------- */
-
-  function 转心情(d) {
-    const dims = (d && d.dims) || {};
-    const 元 = {
-      happy: ['😊', '开心'],
-      calm: ['😌', '平静'],
-      sweet: ['🍬', '甜'],
-      heartache: ['💔', '心疼'],
-      worry: ['😟', '担心'],
-      sad: ['😢', '难过'],
-      jealous: ['😤', '吃醋'],
-      angry: ['😠', '生气'],
-    };
-    const 条 = Object.keys(元)
-      .map(function (k) { return { k: k, v: Number(dims[k]) || 0 }; })
-      .filter(function (x) { return x.v >= 1; })
-      .sort(function (a, b) { return b.v - a.v; })
-      .slice(0, 3)
-      .map(function (x) { return { emoji: 元[x.k][0], label: 元[x.k][1] + ' ', value: x.v.toFixed(1) }; });
-    if (!条.length) {
-      条.push({ emoji: '🌊', label: '心情 ', value: String(Math.round(Number(d && d.mood) || 0)) });
-    }
-    return 条;
-  }
+  /* ---------- 心情：小鱼写的一段话（管道 /mood 的 text） ---------- */
 
   async function 拉心情() {
     const cfg = readPipeConfig();
@@ -3177,9 +3161,10 @@
       if (!res.ok) return;
       const data = await res.json().catch(function () { return null; });
       if (!data || !data.ok || !data.mood) return;
-      const 条 = 转心情(data.mood);
+      const text = String(data.mood.text || '').trim();
+      if (!text) return;
       MOODS.length = 0;
-      条.forEach(function (m) { MOODS.push(m); });
+      MOODS.push({ text: text });
       renderMoods();
     } catch (err) {
       /* 忽略 */

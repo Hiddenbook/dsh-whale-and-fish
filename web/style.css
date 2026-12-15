@@ -683,6 +683,24 @@ button {
   text-overflow: ellipsis;
 }
 
+/* 小鱼写的一段话：多行显示，只显示这一段 */
+.mood-text {
+  display: block;
+  padding: 2.5px 0;
+}
+
+.mood-text .mood-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+  white-space: normal;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.7;
+  color: #4A6B96;
+}
+
 .clamp-3 {
   margin: 0;
   display: -webkit-box;
