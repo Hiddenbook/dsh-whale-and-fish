@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.1.7';
-  const TEST_BUILD = 6;
+  const TEST_BUILD = 7;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -51,7 +51,7 @@
   const DEVICE = detectDevice();
 
   const SESSIONS = [
-    { id: 'xiaoyu', name: '小鱼', type: 'friend', avatar: 'photo', messages: [] },
+    { id: 'xiaoyu', name: '小鱼', type: 'friend', avatar: 'photo', binding: true, profiled: true, banner: '', messages: [] },
     {
       id: 'peer',
       name: DEVICE === 'phone' ? '我的电脑' : '我的手机',
@@ -412,6 +412,7 @@
     scan: null,
     chatsettings: null,
     newchat: null,
+    friendsetup: null,
   };
 
   const state = {
@@ -487,14 +488,17 @@
       saved.chats.forEach(function (savedChat) {
         let session = SESSIONS.find(function (item) { return item.id === savedChat.id; });
         if (!session) {
-          /* 自己「创建聊天」建的会话不在种子里，得照存档还原一条 */
-          if (!savedChat.custom) return;
+          /* 自己「创建聊天」建的会话 / 绑定好友，不在种子里，得照存档还原一条 */
+          if (!savedChat.custom && !savedChat.binding) return;
           session = {
             id: savedChat.id,
             name: savedChat.name || '新聊天',
             type: savedChat.type === 'group' ? 'group' : 'friend',
             avatar: savedChat.avatar || '新',
-            custom: true,
+            custom: !!savedChat.custom,
+            binding: !!savedChat.binding,
+            banner: typeof savedChat.banner === 'string' ? savedChat.banner : '',
+            profiled: savedChat.profiled !== false,
             pinned: false,
             starred: false,
             unread: false,
@@ -502,6 +506,11 @@
             messages: [],
           };
           SESSIONS.push(session);
+        } else if (session.binding) {
+          if (typeof savedChat.avatar === 'string' && savedChat.avatar) session.avatar = savedChat.avatar;
+          if (typeof savedChat.name === 'string' && savedChat.name) session.name = savedChat.name;
+          if (typeof savedChat.banner === 'string') session.banner = savedChat.banner;
+          if (typeof savedChat.profiled === 'boolean') session.profiled = savedChat.profiled;
         }
         if (typeof savedChat.pinned === 'boolean') session.pinned = savedChat.pinned;
         if (typeof savedChat.starred === 'boolean') session.starred = savedChat.starred;
@@ -541,8 +550,16 @@
         starred: !!session.starred,
         unread: !!session.unread,
         unreadCount: session.unreadCount || 0,
-        ...(session.custom
-          ? { custom: true, name: session.name, type: session.type, avatar: session.avatar }
+        ...(session.custom || session.binding
+          ? {
+              custom: !!session.custom,
+              binding: !!session.binding,
+              name: session.name,
+              type: session.type,
+              avatar: session.avatar,
+              banner: session.banner || '',
+              profiled: session.profiled !== false,
+            }
           : {}),
         messages: session.messages.map(function (msg) {
           const out = { from: msg.from, time: msg.time, state: msg.state || 'ok' };
@@ -1022,7 +1039,11 @@
           renderSessions();
         }
         state.activeId = session.id;
-        go('chatdetail');
+        if (session.binding && session.profiled === false) {
+          go('friendsetup');
+        } else {
+          go('chatdetail');
+        }
       });
 
       box.appendChild(row);
@@ -1642,6 +1663,10 @@
   function renderChat() {
     const session = activeSession();
     setText('chatTitle', session.name);
+
+    /* 每个好友可以有自己的顶部背景（预设渐变或相册上传的图）；没设就用默认的 */
+    const 顶图 = document.querySelector('#page-chat .banner-photo');
+    if (顶图) 顶图.style.backgroundImage = session.banner ? 背景样式(session.banner) : '';
     if (session.type === 'peer') {
       paintPeerStatus();
     } else {
@@ -2539,8 +2564,13 @@
     }
   }
 
-  /** 管道收到的消息进哪间会话：就是「小鱼」这间 */
-  function pipeTargetSession() {
+  /** 管道收到的消息进哪间会话：按消息带的 chat 找，找不到就回「小鱼」 */
+  function pipeTargetSession(chat) {
+    if (chat) {
+      for (let i = 0; i < SESSIONS.length; i++) {
+        if (SESSIONS[i].id === chat) return SESSIONS[i];
+      }
+    }
     for (let i = 0; i < SESSIONS.length; i++) {
       if (SESSIONS[i].id === 'xiaoyu') return SESSIONS[i];
     }
@@ -2582,7 +2612,7 @@
         if (!m || m.from !== 'dsh') continue;
         const mtype = m.type || 'chat';
         if (mtype === 'chat') {
-          receiveHer(pipeTargetSession(), m.text);
+          receiveHer(pipeTargetSession(m.chat || 'xiaoyu'), m.text);
         }
         /* moment / mood 等类型：等对应功能做出来再接，先不进聊天 */
       }
@@ -2865,7 +2895,7 @@
         headers: state.dryMode
           ? { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token, 'X-DSH-Dry': '1' }
           : { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token },
-        body: JSON.stringify({ from: 'app', text: msg.text }),
+        body: JSON.stringify({ from: 'app', text: msg.text, chat: 会话chatId(session) }),
         signal: ctl ? ctl.signal : undefined,
       });
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -3338,7 +3368,7 @@
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     });
 
-    const isSub = page === 'settings' || page === 'editprofile' || page === 'chatdetail' || page === 'link' || page === 'scan' || page === 'newchat' || page === 'chatsettings';
+    const isSub = page === 'settings' || page === 'editprofile' || page === 'chatdetail' || page === 'link' || page === 'scan' || page === 'newchat' || page === 'chatsettings' || page === 'friendsetup';
     document.getElementById('phone').classList.toggle('is-sub', isSub);
 
     if (page !== 'chatdetail') {
@@ -3405,6 +3435,7 @@
       }
     }
     if (page === 'editprofile') fillEditForm();
+    if (page === 'friendsetup') 打开好友设置(activeSession());
 
     const scroller = document.querySelector('.page.is-active .scroller');
     if (scroller) scroller.scrollTop = 0;
@@ -3857,6 +3888,257 @@
     renderSessions();
     showToast('建好了：' + name);
     go('chat');
+  }
+
+  /* ==========================================================
+     多好友：绑定列表同步 + 第一次进好友的设置页
+     ========================================================== */
+
+  const AVATAR_PRESETS = ['🌊', '🐟', '🌸', '🐱', '🐰', '🦊', '🐼', '🌙', '⭐', '🍀', '☁️', '🍬'];
+  const BG_PRESETS = [
+    'linear-gradient(160deg,#9EC5F8,#DCEBFF 60%,#F6E7F0)',
+    'linear-gradient(160deg,#F7C6D9,#FFE8D6 60%,#FFF7E8)',
+    'linear-gradient(160deg,#BFE3D0,#E8F7EF 60%,#F4FBF6)',
+    'linear-gradient(160deg,#C9C3F5,#E8E4FF 60%,#F6F4FF)',
+    'linear-gradient(160deg,#FFD9A8,#FFEED6 60%,#FFF9EF)',
+    'linear-gradient(160deg,#2C4877,#4A6FA5 60%,#89A9D0)',
+  ];
+
+  function 背景样式(v) {
+    if (!v) return '';
+    if (v.indexOf('data:') === 0) {
+      return 'linear-gradient(180deg, rgba(18,38,74,0.16), rgba(18,38,74,0.3)), url("' + v + '")';
+    }
+    return v;
+  }
+
+  /** 这条会话发到管道时带哪个 chat：绑定好友用自己 id，其它走小鱼 */
+  function 会话chatId(session) {
+    if (session && (session.binding || session.id === 'xiaoyu')) return session.id;
+    return 'xiaoyu';
+  }
+
+  let 绑定签名 = '';
+  async function 拉绑定() {
+    const cfg = readPipeConfig();
+    if (!cfg.base || !cfg.token) return;
+    try {
+      const res = await fetch(cfg.base + '/bindings', {
+        headers: { 'X-DSH-Token': cfg.token },
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(function () { return null; });
+      if (!data || !data.ok || !Array.isArray(data.bindings)) return;
+      const sig = JSON.stringify(
+        data.bindings.map(function (b) { return [b.id, b['名称'], b['启用'] !== false]; })
+      );
+      if (sig === 绑定签名) return;
+      绑定签名 = sig;
+      应用绑定(data.bindings);
+    } catch (err) {
+      /* 连不上就安静跳过 */
+    }
+  }
+
+  function 应用绑定(list) {
+    let 变了 = false;
+    const 启用 = list.filter(function (b) { return b && b.id && b['启用'] !== false; });
+    const ids = {};
+    启用.forEach(function (b) { ids[b.id] = true; });
+
+    for (let i = SESSIONS.length - 1; i >= 0; i--) {
+      const s = SESSIONS[i];
+      if (s.binding && !ids[s.id]) {
+        SESSIONS.splice(i, 1);
+        变了 = true;
+      }
+    }
+
+    启用.forEach(function (b) {
+      let s = null;
+      for (let i = 0; i < SESSIONS.length; i++) {
+        if (SESSIONS[i].id === b.id) { s = SESSIONS[i]; break; }
+      }
+      if (!s) {
+        const 是鱼 = b.id === 'xiaoyu';
+        s = {
+          id: b.id,
+          name: b['名称'] || '新朋友',
+          type: 'friend',
+          binding: true,
+          avatar: 是鱼 ? 'photo' : AVATAR_PRESETS[0],
+          banner: 是鱼 ? '' : BG_PRESETS[0],
+          profiled: 是鱼,
+          pinned: false,
+          starred: false,
+          unread: false,
+          unreadCount: 0,
+          messages: [],
+        };
+        SESSIONS.push(s);
+        变了 = true;
+      } else if (!s.profiled) {
+        const nm = b['名称'] || s.name;
+        if (nm && nm !== s.name) {
+          s.name = nm;
+          变了 = true;
+        }
+      }
+    });
+
+    const 鱼 = SESSIONS.find(function (s) { return s.id === 'xiaoyu'; });
+    if (鱼 && 鱼.profiled === undefined) 鱼.profiled = true;
+
+    if (变了) {
+      if (!activeSession()) state.activeId = SESSIONS[0].id;
+      saveState();
+      renderSessions();
+    }
+  }
+
+  let fsDraft = null;
+
+  function 压图(file, max, quality, cb) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function () {
+      const raw = reader.result;
+      const img = new Image();
+      img.onload = function () {
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        try {
+          cb(canvas.toDataURL('image/jpeg', quality));
+        } catch (err) {
+          cb(raw);
+        }
+      };
+      img.onerror = function () { cb(raw); };
+      img.src = raw;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function 打开好友设置(session) {
+    if (!session) return;
+    fsDraft = {
+      avatar: session.avatar || AVATAR_PRESETS[0],
+      banner: session.banner || BG_PRESETS[0],
+      name: session.name || '',
+    };
+    paintFriendSetup();
+  }
+
+  function paintFriendSetup() {
+    if (!fsDraft) return;
+    const banner = document.getElementById('fsBanner');
+    if (banner) banner.style.backgroundImage = 背景样式(fsDraft.banner);
+
+    const av = document.getElementById('fsAvatar');
+    if (av) {
+      if (fsDraft.avatar.indexOf('data:') === 0) {
+        av.style.backgroundImage = 'url("' + fsDraft.avatar + '")';
+        av.textContent = '';
+      } else {
+        av.style.backgroundImage = '';
+        av.textContent = fsDraft.avatar;
+      }
+    }
+
+    const nameEl = document.getElementById('fsName');
+    if (nameEl && document.activeElement !== nameEl) nameEl.value = fsDraft.name;
+
+    const bgBox = document.getElementById('fsBgPresets');
+    if (bgBox) {
+      bgBox.textContent = '';
+      BG_PRESETS.forEach(function (g) {
+        const b = el('button', 'fs-swatch' + (fsDraft.banner === g ? ' is-on' : ''));
+        b.type = 'button';
+        b.style.backgroundImage = g;
+        b.addEventListener('click', function () {
+          fsDraft.banner = g;
+          paintFriendSetup();
+        });
+        bgBox.appendChild(b);
+      });
+    }
+
+    const avBox = document.getElementById('fsAvatarPresets');
+    if (avBox) {
+      avBox.textContent = '';
+      AVATAR_PRESETS.forEach(function (e) {
+        const b = el('button', 'fs-emoji' + (fsDraft.avatar === e ? ' is-on' : ''));
+        b.type = 'button';
+        b.textContent = e;
+        b.addEventListener('click', function () {
+          fsDraft.avatar = e;
+          paintFriendSetup();
+        });
+        avBox.appendChild(b);
+      });
+    }
+  }
+
+  function bindFriendSetup() {
+    const avBtn = document.getElementById('fsAvatar');
+    const avFile = document.getElementById('fsAvatarFile');
+    const bgBtn = document.getElementById('fsBgPick');
+    const bgFile = document.getElementById('fsBgFile');
+    const nameEl = document.getElementById('fsName');
+    const saveBtn = document.getElementById('fsSave');
+    if (!avBtn || !avFile || !bgBtn || !bgFile || !nameEl || !saveBtn) return;
+
+    avBtn.addEventListener('click', function () { avFile.click(); });
+    avFile.addEventListener('change', function () {
+      const f = avFile.files && avFile.files[0];
+      avFile.value = '';
+      if (!f || !fsDraft) return;
+      压图(f, 160, 0.86, function (url) {
+        if (!fsDraft) return;
+        fsDraft.avatar = url;
+        paintFriendSetup();
+      });
+    });
+
+    bgBtn.addEventListener('click', function () { bgFile.click(); });
+    bgFile.addEventListener('change', function () {
+      const f = bgFile.files && bgFile.files[0];
+      bgFile.value = '';
+      if (!f || !fsDraft) return;
+      压图(f, 900, 0.8, function (url) {
+        if (!fsDraft) return;
+        fsDraft.banner = url;
+        paintFriendSetup();
+      });
+    });
+
+    nameEl.addEventListener('input', function () {
+      if (fsDraft) fsDraft.name = nameEl.value;
+    });
+
+    saveBtn.addEventListener('click', function () {
+      if (!fsDraft) return;
+      const session = activeSession();
+      if (!session) return;
+      const nm = String(fsDraft.name || '').trim();
+      if (!nm) {
+        showToast('先给它起个名字');
+        return;
+      }
+      session.name = nm;
+      session.avatar = fsDraft.avatar || AVATAR_PRESETS[0];
+      session.banner = fsDraft.banner || '';
+      session.profiled = true;
+      fsDraft = null;
+      saveState();
+      renderSessions();
+      showToast('设好了');
+      go('chatdetail');
+    });
   }
 
   function bindNewChat() {
@@ -4431,6 +4713,7 @@
     bindAskLayer();
     bindUpdateLayer();
     bindPipePage();
+    bindFriendSetup();
     bindNewChat();
     bindScan();
     bindChatSettings();
@@ -4459,6 +4742,8 @@
     }
     拉动态();
     window.setInterval(拉动态, 10000);
+    拉绑定();
+    window.setInterval(拉绑定, 5000);
     拉心情();
     window.setInterval(拉心情, 15000);
 

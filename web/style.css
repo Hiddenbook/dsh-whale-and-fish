@@ -3820,3 +3820,93 @@ html[data-env="app"] .phone.kb-off {
   color: var(--ink-3);
   font-weight: 500;
 }
+
+/* ===========================================================
+   好友设置（第一次进新好友）
+   =========================================================== */
+.fs-banner {
+  position: relative;
+  height: 170px;
+  margin: 8px 18px 0;
+  border-radius: 20px;
+  overflow: hidden;
+  background-color: #4A6FA5;
+  background-size: cover;
+  background-position: 50% 30%;
+  box-shadow: 0 8px 22px rgba(60, 90, 130, 0.18);
+}
+.fs-bg-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.fs-avatar-wrap {
+  position: absolute;
+  left: 16px;
+  bottom: 14px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.fs-avatar {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: #EAF2FF center / cover no-repeat;
+  font-size: 30px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.fs-avatar-hint {
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.9);
+  margin-bottom: 4px;
+  text-shadow: 0 1px 4px rgba(20, 40, 70, 0.45);
+}
+.fs-section {
+  margin: 14px 18px 0;
+}
+.fs-label {
+  font-size: 12px;
+  color: #5C7CA6;
+  margin-bottom: 7px;
+}
+.fs-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.fs-swatch {
+  width: 44px;
+  height: 30px;
+  border-radius: 9px;
+  border: 2px solid transparent;
+  background-size: cover;
+  background-position: center;
+  cursor: pointer;
+  padding: 0;
+}
+.fs-swatch.is-on {
+  border-color: #5B8FD9;
+  box-shadow: 0 0 0 2px rgba(91, 143, 217, 0.25);
+}
+.fs-emoji {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: #EFF5FD;
+  font-size: 19px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+.fs-emoji.is-on {
+  border-color: #5B8FD9;
+  background: #E3EEFF;
+}

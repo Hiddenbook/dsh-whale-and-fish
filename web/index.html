@@ -619,6 +619,51 @@
     </section>
 
 
+    <!-- ============ 好友设置（第一次进新好友） ============ -->
+    <section class="page" id="page-friendsetup" data-page="friendsetup" aria-label="好友设置">
+      <div class="scroller scroller-settings">
+
+        <header class="page-bar">
+          <button class="glass-btn back js-back" type="button" aria-label="返回">‹</button>
+          <div class="title-pill">
+            <span class="pill-orn"></span>
+            <span>好友设置</span>
+            <span class="pill-orn"></span>
+          </div>
+        </header>
+
+        <div class="fs-banner" id="fsBanner">
+          <button class="mini-pill fs-bg-btn" type="button" id="fsBgPick">换背景</button>
+          <div class="fs-avatar-wrap">
+            <button class="fs-avatar" type="button" id="fsAvatar" aria-label="换头像">🌊</button>
+            <span class="fs-avatar-hint">点头像换</span>
+          </div>
+        </div>
+
+        <div class="fs-section">
+          <div class="fs-label">背景</div>
+          <div class="fs-presets" id="fsBgPresets"></div>
+        </div>
+
+        <div class="fs-section">
+          <div class="fs-label">头像</div>
+          <div class="fs-presets" id="fsAvatarPresets"></div>
+        </div>
+
+        <div class="conn-field">
+          <label class="conn-label" for="fsName">名字</label>
+          <input class="conn-input" id="fsName" type="text" maxlength="16" autocomplete="off" placeholder="给好友起个名字">
+        </div>
+
+        <div class="conn-actions">
+          <button class="btn btn-primary" type="button" id="fsSave">保存</button>
+        </div>
+
+        <input type="file" id="fsAvatarFile" accept="image/*" hidden>
+        <input type="file" id="fsBgFile" accept="image/*" hidden>
+      </div>
+    </section>
+
     <!-- ============ 8. 创建聊天 ============ -->
     <section class="page" id="page-newchat" data-page="newchat" aria-label="创建聊天">
       <div class="scroller scroller-settings">
