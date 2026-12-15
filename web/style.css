@@ -2656,6 +2656,16 @@ html[data-env="app"] .phone.kb-off {
   stroke-linejoin: round;
 }
 
+/* 被赞过的动态：红心 */
+.act-item.is-liked {
+  background: #FDECEE;
+  color: #E8606B;
+}
+
+.act-item.is-liked svg {
+  fill: currentColor;
+}
+
 /* ===========================================================
    设置
    =========================================================== */

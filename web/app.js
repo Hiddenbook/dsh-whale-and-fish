@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.1.7';
-  const TEST_BUILD = 3;
+  const TEST_BUILD = 4;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -729,8 +729,8 @@
     return formatCost(n);
   }
 
-  function actionItem(icon, count, onClick) {
-    const btn = el('button', 'act-item');
+  function actionItem(icon, count, onClick, extraClass) {
+    const btn = el('button', 'act-item' + (extraClass ? ' ' + extraClass : ''));
     btn.type = 'button';
     btn.innerHTML = icon;
     btn.appendChild(document.createTextNode(String(count)));
@@ -3034,7 +3034,12 @@
       if (item.image) card.appendChild(el('div', 'moment-img'));
 
       const actions = el('div', 'moment-actions');
-      actions.appendChild(actionItem(ICON_LIKE, item.likes, function () { 点赞动态(item.id); }));
+      const likedBy = item.likedBy || [];
+      const 我赞了 = likedBy.indexOf(state.user.name) >= 0;
+      const 被赞过 = likedBy.length > 0 || Number(item.likes) > 0;
+      const likeBtn = actionItem(ICON_LIKE, item.likes, function () { 点赞动态(item.id, 我赞了); }, 被赞过 ? 'is-liked' : '');
+      if (likedBy.length) likeBtn.title = likedBy.join('、') + ' 赞了';
+      actions.appendChild(likeBtn);
       actions.appendChild(actionItem(ICON_COMMENT, item.comments, function () { 评论动态(item.id); }));
       card.appendChild(actions);
 
@@ -3061,6 +3066,7 @@
       text: m.text,
       image: m.image,
       likes: m.likes,
+      likedBy: Array.isArray(m.likedBy) ? m.likedBy : [],
       comments: m.comments,
       time: 相对时间(m.ts),
     };
@@ -3105,14 +3111,18 @@
     }
   }
 
-  async function 点赞动态(id) {
+  async function 点赞动态(id, 已赞) {
+    if (已赞) {
+      showToast('已经点过赞啦');
+      return;
+    }
     const cfg = readPipeConfig();
     if (!cfg.base || !cfg.token) return;
     try {
       const res = await fetch(cfg.base + '/moments/like', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token },
-        body: JSON.stringify({ id: id }),
+        body: JSON.stringify({ id: id, who: state.user.name }),
       });
       if (res.ok) await 拉动态();
     } catch (err) {
