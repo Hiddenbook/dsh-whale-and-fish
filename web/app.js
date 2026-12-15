@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.1.7';
-  const TEST_BUILD = 10;
+  const TEST_BUILD = 11;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -3133,6 +3133,7 @@
       likedBy: Array.isArray(m.likedBy) ? m.likedBy : [],
       comments: m.comments,
       commentList: Array.isArray(m.commentList) ? m.commentList : [],
+      ts: Number(m.ts) || 0,
       time: 相对时间(m.ts),
     };
   }
@@ -3150,7 +3151,10 @@
       if (!data || !data.ok || !Array.isArray(data.moments)) return;
       MOMENTS.length = 0;
       data.moments.forEach(function (m) { MOMENTS.push(转动态(m)); });
+      /* 新的在上面，旧的排在下面 */
+      MOMENTS.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
       renderMoments();
+      renderRecent();
     } catch (err) {
       /* 连不上就安静跳过 */
     }
