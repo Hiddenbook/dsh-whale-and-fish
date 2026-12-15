@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.1.7';
-  const TEST_BUILD = 9;
+  const TEST_BUILD = 10;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -3038,20 +3038,36 @@
 
     items.forEach(function (item) {
       const card = el('article', 'moment');
-      const isSelf = item.who === ME.name;
+      /* 头像和名字按「谁发的」来定：我 → 我的头像；小鱼 → 小鱼；其他好友 → 那个好友在 App 里设的头像/名字 */
+      const 名字 = String(item.who || '');
+      const 是我 = 名字 === state.user.name;
+      const 鱼 = SESSIONS.find(function (s) { return s.id === 'xiaoyu'; });
+      const 是鱼 = 鱼 ? (名字 === 鱼.name || 名字 === '小鱼') : 名字 === '小鱼';
+      const 好友 = !是我 && !是鱼 ? SESSIONS.find(function (s) { return s.binding && s.name === 名字; }) : null;
 
       const head = el('div', 'moment-head');
       const avatar = el('div', 'moment-avatar');
-      if (isSelf) {
-        avatar.classList.add('avatar-photo');
+      let 显示名 = 名字;
+      if (是我) {
+        avatar.classList.add('avatar-user');
+        if (state.user.avatar && state.user.avatar !== 'assets/avatar-user.jpg') {
+          avatar.style.backgroundImage = 'url("' + state.user.avatar + '")';
+        }
+        显示名 = state.user.name;
+      } else if (是鱼 && 鱼) {
+        paintSessionAvatar(avatar, 鱼);
+        显示名 = 鱼.name;
+      } else if (好友) {
+        paintSessionAvatar(avatar, 好友);
+        显示名 = 好友.name;
       } else {
         avatar.classList.add('avatar-emoji');
-        avatar.textContent = item.avatar;
+        avatar.textContent = item.avatar || '🌊';
       }
       head.appendChild(avatar);
 
       const meta = el('div', 'moment-meta');
-      meta.appendChild(el('div', 'moment-name', item.who));
+      meta.appendChild(el('div', 'moment-name', 显示名));
       meta.appendChild(el('div', 'moment-time', item.time));
       head.appendChild(meta);
 
