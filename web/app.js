@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.1.7';
-  const TEST_BUILD = 4;
+  const TEST_BUILD = 5;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -3036,8 +3036,7 @@
       const actions = el('div', 'moment-actions');
       const likedBy = item.likedBy || [];
       const 我赞了 = likedBy.indexOf(state.user.name) >= 0;
-      const 被赞过 = likedBy.length > 0 || Number(item.likes) > 0;
-      const likeBtn = actionItem(ICON_LIKE, item.likes, function () { 点赞动态(item.id, 我赞了); }, 被赞过 ? 'is-liked' : '');
+      const likeBtn = actionItem(ICON_LIKE, item.likes, function () { 点赞动态(item.id, 我赞了); }, 我赞了 ? 'is-liked' : '');
       if (likedBy.length) likeBtn.title = likedBy.join('、') + ' 赞了';
       actions.appendChild(likeBtn);
       actions.appendChild(actionItem(ICON_COMMENT, item.comments, function () { 评论动态(item.id); }));
@@ -3112,17 +3111,13 @@
   }
 
   async function 点赞动态(id, 已赞) {
-    if (已赞) {
-      showToast('已经点过赞啦');
-      return;
-    }
     const cfg = readPipeConfig();
     if (!cfg.base || !cfg.token) return;
     try {
       const res = await fetch(cfg.base + '/moments/like', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token },
-        body: JSON.stringify({ id: id, who: state.user.name }),
+        body: JSON.stringify({ id: id, who: state.user.name, on: !已赞 }),
       });
       if (res.ok) await 拉动态();
     } catch (err) {
