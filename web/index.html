@@ -399,9 +399,28 @@
           <button class="seg-add" id="momentAdd" type="button" aria-label="发动态">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>
           </button>
+          <button class="seg-trash" id="momentTrashBtn" type="button" aria-label="回收站" title="回收站">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5.2h4V7M7 7l.8 11.2h8.4L17 7M10 10.6v5M14 10.6v5"/></svg>
+          </button>
         </div>
 
         <div id="momentsList"></div>
+      </div>
+    </section>
+
+    <!-- ============ 朋友圈回收站 ============ -->
+    <section class="page" id="page-momenttrash" data-page="momenttrash" aria-label="回收站">
+      <div class="scroller">
+        <header class="page-bar">
+          <button class="glass-btn back js-back" type="button" aria-label="返回">‹</button>
+          <div class="title-pill">
+            <span class="pill-orn"></span>
+            <span>回收站</span>
+            <span class="pill-orn"></span>
+          </div>
+        </header>
+        <p class="trash-tip">删掉的动态会先放这儿，点「恢复」就能回到朋友圈。</p>
+        <div id="momentTrashList"></div>
       </div>
     </section>
 

@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.1.7';
-  const TEST_BUILD = 8;
+  const TEST_BUILD = 9;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -413,6 +413,7 @@
     chatsettings: null,
     newchat: null,
     friendsetup: null,
+    momenttrash: null,
   };
 
   const state = {
@@ -3056,6 +3057,11 @@
 
       const more = el('button', 'moment-more', '⋯');
       more.type = 'button';
+      more.addEventListener('click', function () {
+        openPopMenu(more, [{ key: 'delete', label: '删除这条动态', danger: true }], function (key) {
+          if (key === 'delete') 删除动态(item.id);
+        });
+      });
       head.appendChild(more);
 
       card.appendChild(head);
@@ -3166,6 +3172,109 @@
       if (res.ok) await 拉动态();
     } catch (err) {
       /* 忽略 */
+    }
+  }
+
+  async function 删除动态(id) {
+    const cfg = readPipeConfig();
+    if (!cfg.base || !cfg.token) return;
+    try {
+      const res = await fetch(cfg.base + '/moments/delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token },
+        body: JSON.stringify({ id: id }),
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      showToast('已移到回收站');
+      await 拉动态();
+    } catch (err) {
+      showToast('删不掉：' + String((err && err.message) || err));
+    }
+  }
+
+  /* ---------- 回收站 ---------- */
+
+  let TRASH = [];
+
+  function 回收时间(ts) {
+    if (!ts) return '';
+    const d = new Date(Number(ts) * 1000);
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return mm + '-' + dd + ' ' + hh + ':' + mi;
+  }
+
+  async function 拉回收站() {
+    const cfg = readPipeConfig();
+    const box = document.getElementById('momentTrashList');
+    if (!box) return;
+    if (!cfg.base || !cfg.token) {
+      box.textContent = '';
+      box.appendChild(el('p', 'trash-empty', '还没连上管道'));
+      return;
+    }
+    try {
+      const res = await fetch(cfg.base + '/moments?trash=1', {
+        headers: { 'X-DSH-Token': cfg.token },
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(function () { return null; });
+      if (!data || !data.ok || !Array.isArray(data.moments)) return;
+      TRASH = data.moments;
+      renderMomentTrash();
+    } catch (err) {
+      /* 忽略 */
+    }
+  }
+
+  function renderMomentTrash() {
+    const box = document.getElementById('momentTrashList');
+    if (!box) return;
+    box.textContent = '';
+    if (!TRASH.length) {
+      box.appendChild(el('p', 'trash-empty', '回收站是空的'));
+      return;
+    }
+    TRASH.forEach(function (m) {
+      const card = el('article', 'trash-item');
+      const head = el('div', 'trash-head');
+      head.appendChild(el('span', 'trash-who', (m.who || '我') + ' 的动态'));
+      head.appendChild(el('span', 'trash-when', '删于 ' + 回收时间(m.deletedAt)));
+      card.appendChild(head);
+      card.appendChild(el('p', 'trash-text', m.text || ''));
+
+      const actions = el('div', 'trash-actions');
+      const restore = el('button', 'trash-btn', '恢复');
+      restore.type = 'button';
+      restore.addEventListener('click', function () { 回收站操作('restore', m.id); });
+      const purge = el('button', 'trash-btn is-danger', '彻底删除');
+      purge.type = 'button';
+      purge.addEventListener('click', function () { 回收站操作('purge', m.id); });
+      actions.appendChild(restore);
+      actions.appendChild(purge);
+      card.appendChild(actions);
+      box.appendChild(card);
+    });
+  }
+
+  async function 回收站操作(action, id) {
+    const cfg = readPipeConfig();
+    if (!cfg.base || !cfg.token) return;
+    try {
+      const res = await fetch(cfg.base + '/moments/' + action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token },
+        body: JSON.stringify({ id: id }),
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      showToast(action === 'restore' ? '已恢复到朋友圈' : '已彻底删除');
+      await 拉回收站();
+      if (action === 'restore') await 拉动态();
+    } catch (err) {
+      showToast('操作失败：' + String((err && err.message) || err));
     }
   }
 
@@ -3368,7 +3477,7 @@
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     });
 
-    const isSub = page === 'settings' || page === 'editprofile' || page === 'chatdetail' || page === 'link' || page === 'scan' || page === 'newchat' || page === 'chatsettings' || page === 'friendsetup';
+    const isSub = page === 'settings' || page === 'editprofile' || page === 'chatdetail' || page === 'link' || page === 'scan' || page === 'newchat' || page === 'chatsettings' || page === 'friendsetup' || page === 'momenttrash';
     document.getElementById('phone').classList.toggle('is-sub', isSub);
 
     if (page !== 'chatdetail') {
@@ -3436,6 +3545,7 @@
     }
     if (page === 'editprofile') fillEditForm();
     if (page === 'friendsetup') 打开好友设置(activeSession());
+    if (page === 'momenttrash') 拉回收站();
 
     const scroller = document.querySelector('.page.is-active .scroller');
     if (scroller) scroller.scrollTop = 0;
@@ -4740,6 +4850,12 @@
             发动态(t);
           },
         });
+      });
+    }
+    const momentTrashBtn = document.getElementById('momentTrashBtn');
+    if (momentTrashBtn) {
+      momentTrashBtn.addEventListener('click', function () {
+        go('momenttrash');
       });
     }
     拉动态();
