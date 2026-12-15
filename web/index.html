@@ -150,15 +150,9 @@
             <div class="hero-online" title="DeepSeek 峰谷：高峰（×2）工作日 09:00–12:00、14:00–18:00；其余时间、周末与法定节假日都是谷价"><span class="online-dot"></span><span id="homeOnlineText">在线</span><span class="status-div">|</span><span class="status-slot" id="slotHome">峰期 --:--:--</span></div>
             <div class="hero-sign">个性签名：<span id="profileSign">今天也想见你一面</span></div>
           </div>
-          <svg class="hero-mark" viewBox="0 0 110 74" aria-hidden="true">
-            <circle cx="55" cy="10" r="1.8" fill="currentColor"/>
-            <path d="M55 12v7" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M24 38Q42 18 55 16Q68 18 86 38Q68 29 55 28Q42 29 24 38 Z" fill="currentColor"/>
-            <rect x="38" y="37" width="34" height="16" rx="1.6" fill="currentColor"/>
-            <rect x="31" y="51" width="48" height="3.4" rx="1.7" fill="currentColor"/>
-            <path d="M6 62q22 -5 44 0t44 0" stroke="currentColor" stroke-width="1.2" fill="none" opacity=".7"/>
-            <path d="M14 68q20 -4 40 0t40 0" stroke="currentColor" stroke-width="1" fill="none" opacity=".5"/>
-          </svg>
+          <button class="hero-refresh" id="heroRefresh" type="button" aria-label="刷新" title="刷新">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg>
+          </button>
           <svg class="hero-flower" viewBox="-9 -9 18 18" aria-hidden="true">
             <g fill="#FFFFFF" opacity=".95">
               <circle cx="0" cy="-4" r="3.2"/><circle cx="3.7" cy="-1.2" r="3.2"/>
@@ -172,7 +166,6 @@
         <!-- 用量卡：电脑端钱包推过来的数据（余额 / 本次消耗 / 今日已用 / 峰谷） -->
         <div class="wallet-card" id="walletCard">
           <div class="wallet-head">
-            <span class="wallet-title">用量</span>
             <span class="wallet-stale" id="walletStale" hidden>数据可能过期</span>
           </div>
           <div class="wallet-grid">

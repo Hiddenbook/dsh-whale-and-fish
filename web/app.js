@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.1.7';
-  const TEST_BUILD = 0;
+  const TEST_BUILD = 1;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -2571,7 +2571,11 @@
         cur.since = seq;
         变了 = true;
         if (!m || m.from !== 'dsh') continue;
-        receiveHer(pipeTargetSession(), m.text);
+        const mtype = m.type || 'chat';
+        if (mtype === 'chat') {
+          receiveHer(pipeTargetSession(), m.text);
+        }
+        /* moment / mood 等类型：等对应功能做出来再接，先不进聊天 */
       }
       if (变了 || data.epoch) writePipeCursor(cur);
     } catch (err) {
@@ -4278,6 +4282,22 @@
     paintVoiceAvailability();
     startPipeWatch();
     startPipePoll();
+
+    /* 首页刷新按钮：手动拉一次状态 + 钱包 + 消息；转一圈，期间冷却 */
+    const heroRefresh = document.getElementById('heroRefresh');
+    if (heroRefresh) {
+      let 刷新冷却 = false;
+      heroRefresh.addEventListener('click', function () {
+        if (刷新冷却) return;
+        刷新冷却 = true;
+        heroRefresh.classList.add('is-spinning');
+        Promise.all([checkPipeStatus(), pollPipeMessages()]).catch(function () {});
+        window.setTimeout(function () {
+          heroRefresh.classList.remove('is-spinning');
+          刷新冷却 = false;
+        }, 800);
+      });
+    }
 
     /* App 里：等原生桥挂好，按存档里的开关状态把服务拉起来 */
     let bgTries = 0;
