@@ -3910,3 +3910,6 @@ html[data-env="app"] .phone.kb-off {
   border-color: #5B8FD9;
   background: #E3EEFF;
 }
+.fs-avatar-pick {
+  margin-bottom: 4px;
+}
