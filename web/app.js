@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.1.7';
-  const TEST_BUILD = 1;
+  const TEST_BUILD = 2;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -729,11 +729,12 @@
     return formatCost(n);
   }
 
-  function actionItem(icon, count) {
+  function actionItem(icon, count, onClick) {
     const btn = el('button', 'act-item');
     btn.type = 'button';
     btn.innerHTML = icon;
     btn.appendChild(document.createTextNode(String(count)));
+    if (typeof onClick === 'function') btn.addEventListener('click', onClick);
     return btn;
   }
 
@@ -3025,12 +3026,164 @@
       if (item.image) card.appendChild(el('div', 'moment-img'));
 
       const actions = el('div', 'moment-actions');
-      actions.appendChild(actionItem(ICON_LIKE, item.likes));
-      actions.appendChild(actionItem(ICON_COMMENT, item.comments));
+      actions.appendChild(actionItem(ICON_LIKE, item.likes, function () { 点赞动态(item.id); }));
+      actions.appendChild(actionItem(ICON_COMMENT, item.comments, function () { 评论动态(item.id); }));
       card.appendChild(actions);
 
       list.appendChild(card);
     });
+  }
+
+  /* ---------- 朋友圈数据：从管道拉、发动态、点赞/评论 ---------- */
+
+  function 相对时间(ts) {
+    const 秒 = Math.floor(Date.now() / 1000 - Number(ts || 0));
+    if (!isFinite(秒) || 秒 < 0) return '';
+    if (秒 < 60) return '刚刚';
+    if (秒 < 3600) return Math.floor(秒 / 60) + ' 分钟前';
+    if (秒 < 86400) return Math.floor(秒 / 3600) + ' 小时前';
+    return Math.floor(秒 / 86400) + ' 天前';
+  }
+
+  function 转动态(m) {
+    return {
+      id: m.id,
+      who: m.who,
+      avatar: m.avatar,
+      text: m.text,
+      image: m.image,
+      likes: m.likes,
+      comments: m.comments,
+      time: 相对时间(m.ts),
+    };
+  }
+
+  async function 拉动态() {
+    const cfg = readPipeConfig();
+    if (!cfg.base || !cfg.token) return;
+    try {
+      const res = await fetch(cfg.base + '/moments', {
+        headers: { 'X-DSH-Token': cfg.token },
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(function () { return null; });
+      if (!data || !data.ok || !Array.isArray(data.moments)) return;
+      MOMENTS.length = 0;
+      data.moments.forEach(function (m) { MOMENTS.push(转动态(m)); });
+      renderMoments();
+    } catch (err) {
+      /* 连不上就安静跳过 */
+    }
+  }
+
+  async function 发动态(text) {
+    const cfg = readPipeConfig();
+    if (!cfg.base || !cfg.token) {
+      showToast('还没连上管道，去「服务连接」里填地址和令牌');
+      return;
+    }
+    try {
+      const res = await fetch(cfg.base + '/moments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token },
+        body: JSON.stringify({ who: state.user.name, text: text, avatar: '🌊' }),
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      showToast('已发布');
+      await 拉动态();
+    } catch (err) {
+      showToast('发不出去：' + String((err && err.message) || err));
+    }
+  }
+
+  async function 点赞动态(id) {
+    const cfg = readPipeConfig();
+    if (!cfg.base || !cfg.token) return;
+    try {
+      const res = await fetch(cfg.base + '/moments/like', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token },
+        body: JSON.stringify({ id: id }),
+      });
+      if (res.ok) await 拉动态();
+    } catch (err) {
+      /* 忽略 */
+    }
+  }
+
+  function 评论动态(id) {
+    askText({
+      title: '评论',
+      hint: '写点什么…',
+      value: '',
+      onDone: async function (text) {
+        if (text == null) return;
+        const t = String(text).trim();
+        if (!t) return;
+        const cfg = readPipeConfig();
+        if (!cfg.base || !cfg.token) {
+          showToast('还没连上管道');
+          return;
+        }
+        try {
+          const res = await fetch(cfg.base + '/moments/comment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-DSH-Token': cfg.token },
+            body: JSON.stringify({ id: id, who: state.user.name, text: t }),
+          });
+          if (res.ok) await 拉动态();
+        } catch (err) {
+          /* 忽略 */
+        }
+      },
+    });
+  }
+
+  /* ---------- 心情：从管道拉 feiyu-mood 的状态 ---------- */
+
+  function 转心情(d) {
+    const dims = (d && d.dims) || {};
+    const 元 = {
+      happy: ['😊', '开心'],
+      calm: ['😌', '平静'],
+      sweet: ['🍬', '甜'],
+      heartache: ['💔', '心疼'],
+      worry: ['😟', '担心'],
+      sad: ['😢', '难过'],
+      jealous: ['😤', '吃醋'],
+      angry: ['😠', '生气'],
+    };
+    const 条 = Object.keys(元)
+      .map(function (k) { return { k: k, v: Number(dims[k]) || 0 }; })
+      .filter(function (x) { return x.v >= 1; })
+      .sort(function (a, b) { return b.v - a.v; })
+      .slice(0, 3)
+      .map(function (x) { return { emoji: 元[x.k][0], label: 元[x.k][1] + ' ', value: x.v.toFixed(1) }; });
+    if (!条.length) {
+      条.push({ emoji: '🌊', label: '心情 ', value: String(Math.round(Number(d && d.mood) || 0)) });
+    }
+    return 条;
+  }
+
+  async function 拉心情() {
+    const cfg = readPipeConfig();
+    if (!cfg.base || !cfg.token) return;
+    try {
+      const res = await fetch(cfg.base + '/mood', {
+        headers: { 'X-DSH-Token': cfg.token },
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(function () { return null; });
+      if (!data || !data.ok || !data.mood) return;
+      const 条 = 转心情(data.mood);
+      MOODS.length = 0;
+      条.forEach(function (m) { MOODS.push(m); });
+      renderMoods();
+    } catch (err) {
+      /* 忽略 */
+    }
   }
 
   /* ==========================================================
@@ -4282,6 +4435,28 @@
     paintVoiceAvailability();
     startPipeWatch();
     startPipePoll();
+
+    /* 朋友圈：发动态按钮 + 定时拉动态 */
+    const momentAdd = document.getElementById('momentAdd');
+    if (momentAdd) {
+      momentAdd.addEventListener('click', function () {
+        askText({
+          title: '发动态',
+          hint: '说点什么…',
+          value: '',
+          onDone: function (text) {
+            if (text == null) return;
+            const t = String(text).trim();
+            if (!t) return;
+            发动态(t);
+          },
+        });
+      });
+    }
+    拉动态();
+    window.setInterval(拉动态, 10000);
+    拉心情();
+    window.setInterval(拉心情, 15000);
 
     /* 首页刷新按钮：手动拉一次状态 + 钱包 + 消息；转一圈，期间冷却 */
     const heroRefresh = document.getElementById('heroRefresh');
