@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.2.1';
-  const TEST_BUILD = 4;
+  const TEST_BUILD = 5;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -4020,7 +4020,7 @@
      多好友：绑定列表同步 + 第一次进好友的设置页
      ========================================================== */
 
-  const AVATAR_PRESETS = ['🌊', '🐟', '🌸', '🐱', '🐰', '🦊', '🐼', '🌙', '⭐', '🍀', '☁️', '🍬'];
+  const AVATAR_PRESETS = ['🐟', '🌊', '🌸', '🐱', '🐰', '🦊', '🐼', '🌙', '⭐', '🍀', '☁️', '🍬'];
   const BG_PRESETS = [
     'linear-gradient(160deg,#9EC5F8,#DCEBFF 60%,#F6E7F0)',
     'linear-gradient(160deg,#F7C6D9,#FFE8D6 60%,#FFF7E8)',
