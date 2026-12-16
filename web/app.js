@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.2.1';
-  const TEST_BUILD = 0;
+  const TEST_BUILD = 1;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -4053,6 +4053,16 @@
     const cfg = readPipeConfig();
     if (!cfg.base || !cfg.token) return;
     try {
+      /* 先拉 lite 版本（只有 id/名称/启用 + 版本号 rev），变了才拉完整数据（头像/背景图可能很大） */
+      const liteRes = await fetch(cfg.base + '/bindings?lite=1', {
+        headers: { 'X-DSH-Token': cfg.token },
+        cache: 'no-store',
+      });
+      if (!liteRes.ok) return;
+      const lite = await liteRes.json().catch(function () { return null; });
+      if (!lite || !lite.ok || !Array.isArray(lite.bindings)) return;
+      const rev = String(lite.rev || '');
+      if (rev && rev === 绑定签名) return;
       const res = await fetch(cfg.base + '/bindings', {
         headers: { 'X-DSH-Token': cfg.token },
         cache: 'no-store',
@@ -4060,11 +4070,7 @@
       if (!res.ok) return;
       const data = await res.json().catch(function () { return null; });
       if (!data || !data.ok || !Array.isArray(data.bindings)) return;
-      const sig = JSON.stringify(
-        data.bindings.map(function (b) { return [b.id, b['名称'], b['启用'] !== false]; })
-      );
-      if (sig === 绑定签名) return;
-      绑定签名 = sig;
+      绑定签名 = rev || JSON.stringify(data.bindings);
       应用绑定(data.bindings);
     } catch (err) {
       /* 连不上就安静跳过 */
@@ -4114,6 +4120,19 @@
           s.name = nm;
           变了 = true;
         }
+      }
+      /* 插件里设的头像 / 背景同步过来（手机本地也保留一份） */
+      const 新头像 = typeof b['头像'] === 'string' ? b['头像'].trim() : '';
+      const 新背景 = typeof b['背景'] === 'string' ? b['背景'].trim() : '';
+      if (新头像 && s.avatar !== 新头像) {
+        s.avatar = 新头像;
+        if (s.binding) s.profiled = true;
+        变了 = true;
+      }
+      if (新背景 && s.banner !== 新背景) {
+        s.banner = 新背景;
+        if (s.binding) s.profiled = true;
+        变了 = true;
       }
     });
 
