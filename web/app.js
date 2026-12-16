@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.2.1';
-  const TEST_BUILD = 1;
+  const TEST_BUILD = 2;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -4121,18 +4121,30 @@
           变了 = true;
         }
       }
-      /* 插件里设的头像 / 背景同步过来（手机本地也保留一份） */
-      const 新头像 = typeof b['头像'] === 'string' ? b['头像'].trim() : '';
-      const 新背景 = typeof b['背景'] === 'string' ? b['背景'].trim() : '';
-      if (新头像 && s.avatar !== 新头像) {
-        s.avatar = 新头像;
-        if (s.binding) s.profiled = true;
-        变了 = true;
-      }
-      if (新背景 && s.banner !== 新背景) {
-        s.banner = 新背景;
-        if (s.binding) s.profiled = true;
-        变了 = true;
+      /* 插件里设的头像 / 背景同步过来（手机本地也保留一份）。
+         小鱼是默认的：固定用立绘头像、无顶部背景，不跟插件同步。 */
+      if (s.id === 'xiaoyu') {
+        if (s.avatar !== 'photo') {
+          s.avatar = 'photo';
+          变了 = true;
+        }
+        if (s.banner) {
+          s.banner = '';
+          变了 = true;
+        }
+      } else {
+        const 新头像 = typeof b['头像'] === 'string' ? b['头像'].trim() : '';
+        const 新背景 = typeof b['背景'] === 'string' ? b['背景'].trim() : '';
+        if (新头像 && s.avatar !== 新头像) {
+          s.avatar = 新头像;
+          if (s.binding) s.profiled = true;
+          变了 = true;
+        }
+        if (新背景 && s.banner !== 新背景) {
+          s.banner = 新背景;
+          if (s.binding) s.profiled = true;
+          变了 = true;
+        }
       }
     });
 
