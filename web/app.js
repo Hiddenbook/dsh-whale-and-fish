@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.2.1';
-  const TEST_BUILD = 2;
+  const TEST_BUILD = 3;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -4184,6 +4184,147 @@
     reader.readAsDataURL(file);
   }
 
+
+  /* 头像裁剪：选中图片后弹出方框，拖动选区域，拖右下角圆点调大小，确认后裁成方形 */
+  const 裁图 = (file, out, q, cb) => {
+    if (!file) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const img = new Image()
+      img.onload = () => {
+        const nw = img.naturalWidth || img.width
+        const nh = img.naturalHeight || img.height
+        if (!nw || !nh) return cb(String(reader.result || ''))
+        const maxW = Math.min(window.innerWidth - 40, 380)
+        const maxH = Math.min(window.innerHeight - 170, 380)
+        const sc = Math.min(maxW / nw, maxH / nh)
+        const w = Math.max(1, Math.round(nw * sc))
+        const h = Math.max(1, Math.round(nh * sc))
+
+        const ov = document.createElement('div')
+        ov.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;user-select:none;-webkit-user-select:none;touch-action:none;'
+        const tip = document.createElement('div')
+        tip.textContent = '拖动方框选区域，拖右下角圆点调大小'
+        tip.style.cssText = 'position:relative;z-index:2;color:#fff;font-size:12.5px;text-shadow:0 1px 4px rgba(0,0,0,.55);'
+        const stage = document.createElement('div')
+        stage.style.cssText = 'position:relative;flex:none;touch-action:none;border-radius:4px;'
+        const im = document.createElement('img')
+        im.src = String(reader.result || '')
+        im.draggable = false
+        im.style.cssText = 'display:block;width:' + w + 'px;height:' + h + 'px;border-radius:4px;pointer-events:none;'
+        const box = document.createElement('div')
+        box.style.cssText = 'position:absolute;left:0;top:0;box-sizing:border-box;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(12,22,38,.62);background-image:linear-gradient(rgba(255,255,255,.32) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.32) 1px,transparent 1px);background-size:33.333% 33.333%;cursor:move;touch-action:none;'
+        const handle = document.createElement('div')
+        handle.style.cssText = 'position:absolute;width:30px;height:30px;border-radius:50%;background:#fff;border:2px solid #5B8FD9;box-sizing:border-box;box-shadow:0 2px 8px rgba(0,0,0,.35);cursor:nwse-resize;touch-action:none;'
+        handle.innerHTML = '<svg viewBox="0 0 20 20" width="16" height="16" style="display:block;margin:5px;pointer-events:none"><path d="M4 16L16 4M16 4H8M16 4V12" fill="none" stroke="#5B8FD9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+        const s0 = Math.max(36, Math.min(w, h) * 0.72)
+        let bx = (w - s0) / 2, by = (h - s0) / 2, bs = s0
+        const 画 = () => {
+          box.style.left = bx + 'px'
+          box.style.top = by + 'px'
+          box.style.width = bs + 'px'
+          box.style.height = bs + 'px'
+          handle.style.left = (bx + bs - 15) + 'px'
+          handle.style.top = (by + bs - 15) + 'px'
+        }
+        画()
+
+        let 拖 = null
+        const 移 = (e) => {
+          if (!拖) return
+          e.preventDefault()
+          const dx = e.clientX - 拖.px
+          const dy = e.clientY - 拖.py
+          if (拖.mode === 'move') {
+            bx = Math.max(0, Math.min(w - bs, 拖.bx + dx))
+            by = Math.max(0, Math.min(h - bs, 拖.by + dy))
+          } else {
+            const maxS = Math.min(w - 拖.bx, h - 拖.by)
+            bs = Math.max(30, Math.min(maxS, 拖.bs + Math.max(dx, dy)))
+            bx = 拖.bx
+            by = 拖.by
+          }
+          画()
+        }
+        const 抬 = () => {
+          拖 = null
+          window.removeEventListener('pointermove', 移)
+          window.removeEventListener('pointerup', 抬)
+          window.removeEventListener('pointercancel', 抬)
+        }
+        const 按 = (e, mode) => {
+          e.preventDefault()
+          e.stopPropagation()
+          拖 = { mode: mode, px: e.clientX, py: e.clientY, bx: bx, by: by, bs: bs }
+          window.addEventListener('pointermove', 移, { passive: false })
+          window.addEventListener('pointerup', 抬)
+          window.addEventListener('pointercancel', 抬)
+        }
+        box.addEventListener('pointerdown', (e) => 按(e, 'move'))
+        handle.addEventListener('pointerdown', (e) => 按(e, 'resize'))
+
+        const bar = document.createElement('div')
+        bar.style.cssText = 'position:relative;z-index:2;display:flex;gap:12px;align-items:center;'
+        const 取消 = document.createElement('button')
+        取消.type = 'button'
+        取消.textContent = '取消'
+        取消.style.cssText = 'padding:8px 22px;border-radius:999px;border:1px solid rgba(255,255,255,.55);background:rgba(255,255,255,.16);color:#fff;font-size:13px;cursor:pointer;'
+        const 确定 = document.createElement('button')
+        确定.type = 'button'
+        确定.textContent = '用这张'
+        确定.style.cssText = 'padding:8px 22px;border-radius:999px;border:0;background:#5B8FD9;color:#fff;font-size:13px;cursor:pointer;box-shadow:0 4px 12px rgba(40,70,120,.35);'
+
+        const 收 = () => {
+          try {
+            window.removeEventListener('pointermove', 移)
+            window.removeEventListener('pointerup', 抬)
+            window.removeEventListener('pointercancel', 抬)
+            document.body.removeChild(ov)
+          } catch (err) {
+            /* ignore */
+          }
+        }
+        取消.addEventListener('click', 收)
+        确定.addEventListener('click', () => {
+          const r = nw / w
+          const cv = document.createElement('canvas')
+          cv.width = out
+          cv.height = out
+          const ctx = cv.getContext('2d')
+          try {
+            ctx.imageSmoothingEnabled = true
+            ctx.imageSmoothingQuality = 'high'
+            ctx.drawImage(img, bx * r, by * r, bs * r, bs * r, 0, 0, out, out)
+          } catch (err) {
+            /* ignore */
+          }
+          let url = String(reader.result || '')
+          try {
+            url = cv.toDataURL('image/jpeg', q)
+          } catch (err) {
+            /* 保留原图 */
+          }
+          收()
+          cb(url)
+        })
+
+        stage.appendChild(im)
+        stage.appendChild(box)
+        stage.appendChild(handle)
+        bar.appendChild(取消)
+        bar.appendChild(确定)
+        ov.appendChild(tip)
+        ov.appendChild(stage)
+        ov.appendChild(bar)
+        document.body.appendChild(ov)
+      }
+      img.onerror = () => cb(String(reader.result || ''))
+      img.src = String(reader.result || '')
+    }
+    reader.readAsDataURL(file)
+  }
+
   function 打开好友设置(session) {
     if (!session) return;
     fsDraft = {
@@ -4260,7 +4401,7 @@
       const f = avFile.files && avFile.files[0];
       avFile.value = '';
       if (!f || !fsDraft) return;
-      压图(f, 160, 0.86, function (url) {
+      裁图(f, 200, 0.88, function (url) {
         if (!fsDraft) return;
         fsDraft.avatar = url;
         paintFriendSetup();
