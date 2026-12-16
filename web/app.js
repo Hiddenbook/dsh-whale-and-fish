@@ -9,7 +9,7 @@
   /* 版本号：这两行由 stamp-version.py 按 pubspec.yaml 自动改写，别手改。
      TEST_BUILD = 上次发布之后第几次改动；0 表示正式版，不显示括号。 */
   const APP_VERSION = '0.2.1';
-  const TEST_BUILD = 3;
+  const TEST_BUILD = 4;
 
   /* ==========================================================
      一、假数据（后端接入时替换这一段即可）
@@ -1040,11 +1040,7 @@
           renderSessions();
         }
         state.activeId = session.id;
-        if (session.binding && session.profiled === false) {
-          go('friendsetup');
-        } else {
-          go('chatdetail');
-        }
+        go('chatdetail');
       });
 
       box.appendChild(row);
@@ -4105,7 +4101,7 @@
           binding: true,
           avatar: 是鱼 ? 'photo' : AVATAR_PRESETS[0],
           banner: 是鱼 ? '' : BG_PRESETS[0],
-          profiled: 是鱼,
+          profiled: true,
           pinned: false,
           starred: false,
           unread: false,
@@ -4114,16 +4110,14 @@
         };
         SESSIONS.push(s);
         变了 = true;
-      } else if (!s.profiled) {
-        const nm = b['名称'] || s.name;
-        if (nm && nm !== s.name) {
-          s.name = nm;
+      }
+      /* 名字 / 头像 / 背景全部以插件绑定为准（手机不再单独设置）：
+         小鱼固定默认立绘、无顶部背景；其他好友插件没设就用默认头像/背景 */
+      if (s.id === 'xiaoyu') {
+        if (s.name !== '小鱼') {
+          s.name = '小鱼';
           变了 = true;
         }
-      }
-      /* 插件里设的头像 / 背景同步过来（手机本地也保留一份）。
-         小鱼是默认的：固定用立绘头像、无顶部背景，不跟插件同步。 */
-      if (s.id === 'xiaoyu') {
         if (s.avatar !== 'photo') {
           s.avatar = 'photo';
           变了 = true;
@@ -4133,18 +4127,27 @@
           变了 = true;
         }
       } else {
+        const 新名 = typeof b['名称'] === 'string' && b['名称'].trim() ? b['名称'].trim() : '新朋友';
+        if (s.name !== 新名) {
+          s.name = 新名;
+          变了 = true;
+        }
         const 新头像 = typeof b['头像'] === 'string' ? b['头像'].trim() : '';
+        const 目标头像 = 新头像 || AVATAR_PRESETS[0];
+        if (s.avatar !== 目标头像) {
+          s.avatar = 目标头像;
+          变了 = true;
+        }
         const 新背景 = typeof b['背景'] === 'string' ? b['背景'].trim() : '';
-        if (新头像 && s.avatar !== 新头像) {
-          s.avatar = 新头像;
-          if (s.binding) s.profiled = true;
+        const 目标背景 = 新背景 || BG_PRESETS[0];
+        if (s.banner !== 目标背景) {
+          s.banner = 目标背景;
           变了 = true;
         }
-        if (新背景 && s.banner !== 新背景) {
-          s.banner = 新背景;
-          if (s.binding) s.profiled = true;
-          变了 = true;
-        }
+      }
+      if (s.binding && s.profiled !== true) {
+        s.profiled = true;
+        变了 = true;
       }
     });
 
